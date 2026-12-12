@@ -82,3 +82,11 @@ def test_the_action_takes_the_key_as_an_input_and_holds_no_credential_of_its_own
     assert {"pipeline", "key-name", "version"} <= {
         k for k, v in action()["inputs"].items() if v.get("required")
     }
+
+
+def test_2659_us1_1_no_expression_sits_outside_runs() -> None:
+    """2659:US1.1 GitHub evaluates `${{ }}` in `name` and every `description`, so only `runs:` may hold one."""
+    doc = action()
+    doc.pop("runs")
+    offending = [line for line in yaml.safe_dump(doc).splitlines() if "${{" in line]
+    assert not offending, f"fix: remove the expression from {offending}; next: re-run this test"

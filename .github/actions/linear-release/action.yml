@@ -10,15 +10,9 @@ description: |
   caller's: agent-platform reads LINEAR_RELEASE_KEY_<PIPELINE> from its repository secrets, tc-web reads
   LINEAR_RELEASE_KEY_TC_WEB.
 
-  Usage:
-    - uses: three-cubes/tc-pipelines/.github/actions/linear-release@<sha> # <tag>
-      with:
-        access-key: ${{ secrets.LINEAR_RELEASE_KEY_TC_WEB }}
-        pipeline: tc-web
-        key-name: LINEAR_RELEASE_KEY_TC_WEB
-        version: ${{ github.event.workflow_run.head_sha }}
-        sha: ${{ github.event.workflow_run.head_sha }}
-        stage: Released
+  Usage: call it once per deployed commit with the inputs below. `access-key` is the pipeline's key secret, `version`
+  and `sha` name the deployed commit (`sha` is checked out and scanned), and `stage` names the stage to move the release
+  to. A caller's `with:` block is the example; none is written here because GitHub evaluates expressions in this text.
 
 inputs:
   access-key:
