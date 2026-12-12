@@ -1,0 +1,30 @@
+# The Actions budget (PLA-2433). `actions-budget` reads these four numbers and nothing else holds them: the month's
+# allowance in US$, the list price of a hosted minute used only when GitHub's billed figure cannot be read, and the
+# shares of the allowance at which the verdict becomes `soft` and `hard`.
+# The ceiling on gross usage: the US$300 included allowance plus the US$300 paid spending limit set in GitHub billing
+# (decided by the owner on 11 Dec 2026: decisions/ADR-0056-cost-is-a-design-requirement.md, Amendment 1). It is judged
+# from `ceiling_from`; December 2026, already past it, is reported and not judged.
+monthly_usd = 600
+# `monthly_usd` is these two added (a test holds it). The report compares them with GitHub's own budget (PLA-2511,
+# specs/2511-budget-drift-check): the paid limit, whether it stops usage, and the scope it is set at.
+included_usd = 300
+paid_limit_usd = 300
+stop_usage = true
+budget_scope = "organization"
+ceiling_from = "2027-01"
+rate = 0.006
+soft_percent = 80
+hard_percent = 100
+
+# The weekly unit-cost report (PLA-2510, specs/2510-weekly-unit-cost-report) prints each figure beside its target. The
+# targets are the 4 Mar 2027 values in specs/2509-ci-finops/plan.md; the lists name the workflows counted as `glue`
+# and `deploy` (a run on a `schedule` is `scheduled`; every other run is `change`).
+[targets]
+usd_per_merged_pr = 0.55
+minutes_per_merged_pr = 80
+wasted_share_percent = 15
+queue_failure_percent = 5
+
+[categories]
+glue = ["Claude Approvals", "Auto-arm", "Report run", "Open agent pull request", "Disarm on head move", "Queue order", "Requeue dropped", "Actions budget"]
+deploy = ["Deploy", "Release (nx, images)", "Release deploys", "Auto-release", "Redeploy refused"]

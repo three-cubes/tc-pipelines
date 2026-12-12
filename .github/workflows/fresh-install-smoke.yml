@@ -1,4 +1,4 @@
-name: fresh-install-smoke
+name: "Reusable — fresh-install-smoke"
 
 # Reusable (workflow_call) fresh-install smoke gate for three-cubes repos.
 # Generalizes kairix's F81 smoke: build the candidate image locally, tag it

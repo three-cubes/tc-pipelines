@@ -97,7 +97,12 @@ def test_queue_looks_the_pull_request_up_then_arms_auto_merge_bound_to_the_head(
     assert {c[3] for c in github.calls} == {qp.API}
 
 
-@pytest.mark.parametrize("repo", ["three-cubes/tc-agent-zone", "three-cubes/kairix"])
+def test_the_repositories_are_the_two_that_take_merges() -> None:
+    """1493:US1.1"""
+    assert qp.REPOSITORIES == ("three-cubes/agent-platform", "three-cubes/kairix")
+
+
+@pytest.mark.parametrize("repo", ["three-cubes/kairix"])
 def test_every_queue_enabled_repository_is_targeted_with_a_token_scoped_to_it(
     repo: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

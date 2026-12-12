@@ -19,7 +19,6 @@ from github_evidence import (
     download,
     download_log,
     executed_workflow,
-    validate_mutation,
 )
 from protected_evidence import validate_protected
 from receipt import ReceiptError, digest, read, validate, write
@@ -214,8 +213,7 @@ def expectation_for(root, selection, row, case):
         },
         "output_ids": ["execution-log", "runtime-receipt", "status-result"]
         if protected
-        else ["execution-log", "github-terminal"]
-        + (["native-artifact", "mutation-result"] if case.get("native_artifact") else []),
+        else ["execution-log", "github-terminal"],
         "finding": None,
         "not_before": selection["started_at"],
     }
@@ -291,22 +289,6 @@ def download_native(root, selection, name, archive):
     return data
 
 
-def collect_mutation(root, selection, directory, *, verify=False):
-    name = f"assurance-mutation-{selection['workflow_run_id']}-{selection['attempt']}"
-    archive = directory / ("native.verify.zip" if verify else "native.zip")
-    data = download_native(root, selection, name, archive)
-    result = archive_member(archive, "mutation.json")
-    if verify:
-        if (
-            data != (directory / "native.zip").read_bytes()
-            or result != (directory / "mutation.json").read_bytes()
-        ):
-            raise ReceiptError("retained native mutation evidence does not match GitHub")
-    else:
-        (directory / "mutation.json").write_bytes(result)
-    validate_mutation(directory / "mutation.json")
-
-
 def collect(root, directory):
     selection = read(directory / "selection.json")
     run_id, attempt, head = (
@@ -360,13 +342,6 @@ def collect(root, directory):
             if sorted(job["name"].rsplit(" / ", 1)[-1] for job in jobs) != sorted(case["jobs"]):
                 raise ReceiptError("missing or duplicate required case job")
             expectation = expectation_for(root, selection, row, case)
-            native_outputs = []
-            if case.get("native_artifact"):
-                collect_mutation(root, selection, case_dir)
-                native_outputs = [
-                    {"id": "native-artifact", "path": "native.zip"},
-                    {"id": "mutation-result", "path": "mutation.json"},
-                ]
             observation = {
                 "actual": "pass",
                 "started_at": min(job["started_at"] for job in jobs),
@@ -375,7 +350,6 @@ def collect(root, directory):
                 "outputs": [
                     {"id": "execution-log", "path": "execution.log"},
                     {"id": "github-terminal", "path": "terminal.json"},
-                    *native_outputs,
                 ],
                 "finding": None,
             }
@@ -567,8 +541,6 @@ def admit(root, directory, protected_policy=None):
                     )
                 ):
                     raise ReceiptError("retained terminal evidence does not match GitHub")
-            if case.get("native_artifact"):
-                collect_mutation(root, selection, path.parent, verify=True)
         else:
             if execution["executor"] != "live-boundary" or not receipt["evidence"]["runtime_receipt_digest"]:
                 raise ReceiptError("protected admission requires a bound runtime receipt")

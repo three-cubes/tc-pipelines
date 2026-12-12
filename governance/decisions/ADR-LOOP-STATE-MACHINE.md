@@ -1,6 +1,6 @@
 # ADR-LOOP-STATE-MACHINE — the autonomous delivery loop state machine + guardrails
 
-- **Status:** Accepted (validation-spike gate; SP-C-1)
+- **Status:** Withdrawn by Amendment 1 (10 Dec 2026); was Accepted (validation-spike gate; SP-C-1)
 - **Date:** 2026-07-02
 - **Deciders:** Autonomous Delivery Platform program (owner: Dan McMahon)
 - **Scope:** the failure-driven auto-dispatch loop (initiative pillar **SP-C — Failure-Driven
@@ -13,8 +13,8 @@
   `actor=app` / delegate-not-assignee), ADR-038 (harvest-then-decay).
 - **Canonical spec (this decision's living detail):**
   [`governance/autonomous-loop.md`](../autonomous-loop.md) — the state-machine + 5-guardrail spec
-  table. **Harness (this ADR's gate):** [`orchestration/loops/`](../../../orchestration/loops/) — `loop_state_machine.py` +
-  `tests/test_loop_guardrails.py`. Spec, ADR, and harness are one unit and may not drift.
+  table. **Harness (this ADR's gate):** `loop_state_machine.py` +
+  `tests/test_loop_guardrails.py`, retired with `orchestration/loops/` (Amendment 1).
 
 ---
 
@@ -141,17 +141,11 @@ boundary (SP-C-5); the "no work without a linked work item" invariant is *also* 
 
 ## The lights-out gate (non-negotiable)
 
-> **No auto-dispatch flag may flip to enabled until the guardrail harness in
-> [`orchestration/loops/`](../../../orchestration/loops/) is green.** The harness *is* the gate: it simulates the loop and
+> **No auto-dispatch flag may flip to enabled until the guardrail harness is green.** (The harness is retired,
+> Amendment 1; a future loop must bring its own.) The harness *is* the gate: it simulates the loop and
 > asserts every stop-condition above actually fires. `arm_auto_dispatch()` refuses to arm unless it
 > is handed proof the guardrails validated (`guardrails_validated=True`), which is only true when
-> `python3 -m unittest discover -s orchestration/loops/tests` passes.
-
-Run it:
-
-```sh
-python3 -m unittest discover -s orchestration/loops/tests -v
-```
+> the harness's unit tests pass.
 
 **Research-caveat closed.** SP-C is gated behind this validation spike. Each downstream SP-C issue
 (SP-C-2…SP-C-7 / PLA-310…PLA-315) MUST cite, in its own description, the specific guardrail this
@@ -186,3 +180,12 @@ plane. Arming the loop for any repo additionally requires that repo's gate to me
 - Increment 3 project `d4b8c682-a2cf-40e6-be44-86960d1505cd`; delegation SGO-123; PLA-241; PLA-242.
 - ADR-042 (Shape-as-orchestrator / hooks-as-invariants), ADR-043 (`actor=app` / delegate-not-
   assignee), ADR-038 (harvest-then-decay).
+
+## Amendment 1 — the loop stack is withdrawn (10 Dec 2026)
+
+The state machine, guardrail harness, dispatcher, governor, runner and the `loop-dispatch`, `loop-implement` and
+`verify-and-close` workflows never ran in agent-platform: the arming flags stayed off and nothing called them. They are
+deleted (PLA-2434, PLA-2435; `specs/2434-retire-the-loop-stack`). Work-item status and release state move to Linear's own
+GitHub integration and Linear Releases (`specs/2441-target-state-sdlc`, `specs/2390-linear-drives-releases`). This ADR
+stays as the record of the guardrail design; the history of the code is in git. `event-dispatch.yml` stays: it alerts
+Linear when a scheduled run fails.

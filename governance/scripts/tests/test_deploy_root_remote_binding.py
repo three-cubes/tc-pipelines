@@ -68,18 +68,9 @@ class EntryPoint:
 
 
 def _entry_points() -> list[EntryPoint]:
-    capability = _load(WORKFLOWS / "capability-health-probe.yml")
     deploy = _load(WORKFLOWS / "azure-vm-deploy.yml")
     action = _load(APPLY_ACTION)
     return [
-        EntryPoint(
-            "capability-health-probe",
-            capability["on"]["workflow_call"]["inputs"],
-            _step(
-                _workflow_steps("capability-health-probe.yml", "probe"),
-                "Runtime tier — probe live capability health on the VM",
-            ),
-        ),
         EntryPoint(
             "azure-vm-deploy",
             deploy["on"]["workflow_call"]["inputs"],
@@ -99,7 +90,6 @@ ENTRY_IDS = [entry.name for entry in ENTRY_POINTS]
 #: Where each entry point's usage example sits: a file, and the text that holds it.
 EXAMPLE_FILES = (
     WORKFLOWS / "azure-vm-deploy.yml",
-    WORKFLOWS / "capability-health-probe.yml",
     APPLY_ACTION,
 )
 
@@ -182,18 +172,6 @@ def test_deploy_root_is_an_optional_validated_input(entry: EntryPoint) -> None:
     assert "^/[A-Za-z0-9._/-]*$" in entry.validating_step["run"], "the input is embedded unvalidated"
 
 
-def _capability_env(deploy_root: str) -> dict[str, str]:
-    return {
-        "RG": "rg",
-        "VM": "vm",
-        "PROBE_COMMAND": f'echo {SENTINEL}="$TC_DEPLOY_ROOT"',
-        "RUN_AS_USER": "",
-        "CONFIG_PATH": "",
-        "DEPLOY_ROOT": deploy_root,
-        "DEEP": "true",
-    }
-
-
 def _apply_env(deploy_root: str) -> dict[str, str]:
     return {
         "RG": "rg",
@@ -217,24 +195,6 @@ def _policy_env(deploy_root: str) -> dict[str, str]:
 
 
 @pytest.mark.parametrize(("deploy_root", "expected"), [(DEPLOY_ROOT, DEPLOY_ROOT), ("", "")])
-def test_the_probe_command_sees_the_deploy_root_in_a_clean_remote_shell(
-    tmp_path: Path, deploy_root: str, expected: str
-) -> None:
-    step = _step(
-        _workflow_steps("capability-health-probe.yml", "probe"),
-        "Runtime tier — probe live capability health on the VM",
-    )
-
-    result = _run(step["run"], tmp_path, _capability_env(deploy_root))
-
-    assert result.returncode == 0, result.stderr
-    assert (
-        f"{SENTINEL}={expected} --deep"
-        in (tmp_path / "temp" / "capability-health" / "probe-output.txt").read_text()
-    )
-
-
-@pytest.mark.parametrize(("deploy_root", "expected"), [(DEPLOY_ROOT, DEPLOY_ROOT), ("", "")])
 def test_the_apply_script_sees_the_deploy_root_in_a_clean_remote_shell(
     tmp_path: Path, deploy_root: str, expected: str
 ) -> None:
@@ -252,7 +212,6 @@ def test_an_unsafe_deploy_root_is_refused_before_anything_runs_remotely(
     tmp_path: Path, entry: EntryPoint, bad: str
 ) -> None:
     env = {
-        "capability-health-probe": _capability_env,
         "apply-on-vm-via-runcommand": _apply_env,
         "azure-vm-deploy": _policy_env,
     }[entry.name](bad)

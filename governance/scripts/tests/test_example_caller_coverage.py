@@ -46,7 +46,11 @@ EXAMPLES_DIR = PLATFORM_ROOT / "execution" / "pipelines" / "examples" / "workflo
 # Reusables kept in the public export for external consumers that pin them, though agent-platform runs none:
 # they sit apart from the live workflows here and the export maps them back.
 COMPAT_DIR = PLATFORM_ROOT / "execution" / "pipelines" / "compat" / "workflows"
-EXAMPLE_DIRS = [d for d in (WORKFLOW_DIR, EXAMPLES_DIR, COMPAT_DIR) if d.is_dir()]
+# tc-pipelines' own CI: the export maps it into the public .github/workflows/ beside the reusables, so its
+# local calls (auto-merge.yml calling auto-merge-on-green.yml, hosted-assurance.yml calling the gates) count
+# here as they do in the published tree.
+SELF_GATE_DIR = PLATFORM_ROOT / "execution" / "pipelines" / "self-gate" / "workflows"
+EXAMPLE_DIRS = [d for d in (WORKFLOW_DIR, EXAMPLES_DIR, COMPAT_DIR, SELF_GATE_DIR) if d.is_dir()]
 
 EXAMPLE_PREFIX = "example-"
 
@@ -115,7 +119,7 @@ CALLS = _local_calls()
 
 def test_the_scan_found_reusables_and_examples() -> None:
     """A scan that silently matches nothing would pass every assertion below."""
-    assert len(REUSABLES) >= 15, (
+    assert len(REUSABLES) >= 10, (
         f"only {len(REUSABLES)} shipped reusables discovered — the `on:` read "
         f"has probably drifted, so coverage is no longer being checked."
     )
@@ -128,6 +132,7 @@ def test_the_scan_found_reusables_and_examples() -> None:
 
 @pytest.mark.parametrize("reusable", REUSABLES, ids=REUSABLES)
 def test_every_reusable_is_called_from_inside_this_repo(reusable: str) -> None:
+    """827:US1.3 828:US1.2 Each reusable has a caller, counting tc-pipelines' own CI as the published tree does."""
     callers = sorted({source for source, _, target in CALLS if target == reusable})
     stem = reusable.removesuffix(".yml")
 
@@ -197,4 +202,27 @@ def test_every_declared_exception_names_a_real_uncalled_reusable() -> None:
         f"NO_EXAMPLE_CALLER entries {unexplained} carry no reason, so a later "
         f"reader cannot tell a decision from an oversight. fix: state why an "
         f"example caller would misrepresent the reusable."
+    )
+
+
+# A reusable that only its example calls is kept only for a live path outside the workflows (PLA-828).
+KEPT_FOR_A_LIVE_PATH = {
+    "live-scanner-qualification.yml": "the assurance lab's scanner qualification (assurance/live_scanners.py)",
+    # agent-platform's own deploy.yml and nightly.yml call these; the export publishes the reusables, not those callers.
+    "azure-vm-deploy.yml": "agent-platform's deploy.yml calls it",
+    "event-dispatch.yml": "agent-platform's nightly.yml, nightly-watchdog.yml and ci-credentials.yml call it",
+}
+
+
+def test_no_reusable_is_kept_for_its_example_alone() -> None:
+    """828:US1.2 A reusable no workflow calls is deleted with its example, unless a live path outside them needs it."""
+    called = {target for source, _, target in CALLS if not source.startswith(EXAMPLE_PREFIX)}
+    example_only = {reusable for reusable in REUSABLES if reusable not in called}
+    assert not example_only - set(KEPT_FOR_A_LIVE_PATH), (
+        f"only an example calls {sorted(example_only - set(KEPT_FOR_A_LIVE_PATH))}; fix: delete each with its "
+        f"example, export entry and inventory row"
+    )
+    assert set(KEPT_FOR_A_LIVE_PATH) <= set(REUSABLES), (
+        f"KEPT_FOR_A_LIVE_PATH names {sorted(set(KEPT_FOR_A_LIVE_PATH) - set(REUSABLES))}, no longer reusables; "
+        "fix: drop them"
     )

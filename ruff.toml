@@ -1,0 +1,28 @@
+# tc-pipelines' lint and format policy, carried with the code so the public
+# export and this repository apply the same rules. Actions run on Python 3.12
+# runners, so the target stays py312.
+line-length = 110
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "S", "RUF"]
+# S603/S607: the actions exist to run fixed tools (git, uv, gh, az, the pinned
+# scanners) with argument lists, never a shell string.
+ignore = ["E501", "RUF022", "S603", "S607"]
+
+[lint.per-file-ignores]
+# Tests assert and carry placeholder credentials as fixtures; their YAML loader
+# subclasses yaml.SafeLoader.
+"**/tests/**" = ["S101", "S105", "S106", "S108", "S506"]
+# Downloads from fixed HTTPS release URLs; install.py also rejects non-HTTPS.
+"actions/python-gate-body/provision_scanners.py" = ["S310"]
+"actions/setup-cloudflared/*.py" = ["S310"]
+# agent-token names Key Vault secrets (never their values) and calls the GitHub
+# API at https://api.github.com; only its tests pass another base URL.
+"tools/tc_agent_tools/agent_token.py" = ["S106", "S310"]
+# queue-pr posts to the same fixed https API host; only its tests pass another base URL.
+"tools/tc_agent_tools/queue_pr.py" = ["S310"]
+# The assurance lab fetches GitHub run evidence from fixed HTTPS URLs, and parses the
+# coverage XML its own consumer runs write.
+"assurance/github_evidence.py" = ["S310"]
+"assurance/run.py" = ["S314"]

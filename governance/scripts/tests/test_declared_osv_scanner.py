@@ -1,11 +1,14 @@
 """The shared gate provisions OSV only for an explicit, exact SCA contract."""
 
+# 2641:US2.1 assurance is first-party beside its package and third-party in the tc-pipelines export, so the import blocks differ by layout.
+# isort: skip_file
 from __future__ import annotations
 
 import hashlib
 import json
 import os
 import platform
+import shutil
 import stat
 import subprocess
 import sys
@@ -460,7 +463,12 @@ def test_checkov_provisioning_uses_its_locked_python_under_ambient_repo_python(
         [
             str(checkov_python),
             "-c",
-            "import importlib.metadata as m; print(any(d.metadata['Name'].lower() in {'ecdsa', 'python-ecdsa'} for d in m.distributions()))",
+            "import importlib.metadata as m, re; "
+            "banned = {'ecdsa', 'python-ecdsa'}; "
+            "held = {re.sub(r'[-_.]+', '-', d.metadata['Name']).lower() for d in m.distributions()} & banned; "
+            "declared = {re.sub(r'[-_.]+', '-', re.match(r'[A-Za-z0-9._-]+', r).group()).lower() "
+            "for r in (m.requires('checkov') or []) if 'extra' not in r.partition(';')[2]}; "
+            "print(sorted(held - declared))",
         ],
         cwd=consumer,
         text=True,
@@ -525,7 +533,7 @@ def test_checkov_provisioning_uses_its_locked_python_under_ambient_repo_python(
         locked_asteval,
         "3.12",
         0,
-        "False",
+        "[]",
         "clean",
         "finding",
         True,
@@ -583,7 +591,11 @@ def test_real_osv_install_checks_release_hash_and_executes_json_reports(
         ("compliant", None),
         ("violation", "GHSA-35jh-r3h4-6jhm"),
     ):
-        lockfile = REPO_ROOT / "assurance/fixtures/live-scanners/osv" / case / "package-lock.json"
+        # The fixture is named so that no dependency updater parses it; the scanner reads a copy under the real name.
+        fixture = REPO_ROOT / "assurance/fixtures/live-scanners/osv" / case / "package-lock.fixture.json"
+        lockfile = tmp_path / "osv-fixtures" / case / "package-lock.json"
+        lockfile.parent.mkdir(parents=True)
+        shutil.copyfile(fixture, lockfile)
         report = subprocess.run(
             [
                 str(install_bin / "osv-scanner"),

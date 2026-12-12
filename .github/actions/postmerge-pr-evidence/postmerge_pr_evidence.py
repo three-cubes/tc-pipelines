@@ -213,6 +213,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify.add_argument("--github-output", type=Path)
     verify.set_defaults(handler=_verify)
     arguments = list(sys.argv[1:] if argv is None else argv)
+    # `--help` lists every subcommand's usage, so one call shows every flag (script-help-smoke).
+    parser.epilog = "subcommands:\n" + "".join(
+        f"  {each.format_usage()}" for each in command.choices.values()
+    )
+    parser.formatter_class = argparse.RawDescriptionHelpFormatter
     args = parser.parse_args(arguments)
     try:
         return args.handler(args)

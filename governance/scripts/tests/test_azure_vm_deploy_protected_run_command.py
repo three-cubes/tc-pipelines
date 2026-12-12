@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -46,11 +47,42 @@ def _workflow() -> dict:
     return yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=GithubActionsLoader)
 
 
+LIBRARY_SOURCE = re.compile(r'^source "\$\{RUNNER_TEMP\}/azure-run-command\.lib"$', re.M)
+
+
+def _library_functions() -> str:
+    """The helper step's function definitions: its `run` up to the `declare -f` that writes them to the file."""
+    run = _workflow_step("Install run-command helpers")["run"]
+    return run[run.index("# shellcheck disable=SC2317") : run.index("(\n  umask 077")]
+
+
+def _workflow_step(name: str) -> dict:
+    return next(step for step in _workflow()["jobs"]["deploy"]["steps"] if step.get("name") == name)
+
+
+def _inline_library(step: dict) -> dict:
+    """The step as the runner executes it: its `source` of the helper file replaced by the helper step's functions, so
+    each structural and behavioural assertion reads the helpers where they run."""
+    run = step["run"]
+    assert len(LIBRARY_SOURCE.findall(run)) == 1, "the step sources the helper file once"
+    return {**step, "run": LIBRARY_SOURCE.sub(lambda _: _library_functions(), run)}
+
+
 def _apply_step() -> dict:
+    return _inline_library(
+        next(
+            step
+            for step in _workflow()["jobs"]["deploy"]["steps"]
+            if step.get("name") == "Apply on each target + smoke"
+        )
+    )
+
+
+def _pull_step() -> dict:
     return next(
         step
         for step in _workflow()["jobs"]["deploy"]["steps"]
-        if step.get("name") == "Apply on each target + smoke"
+        if step.get("name") == "Pull images before preflight"
     )
 
 
@@ -251,9 +283,12 @@ def test_token_apply_uses_unique_managed_command_with_separate_protected_paramet
     assert "printf 'HERMES_GHCR_ACTIONS_TOKEN=%s'" in apply
     assert "printf 'HERMES_RUNTIME_SECRETS_B64=%s'" in apply
     assert "apply-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${INVOCATION_SUFFIX}-${i}" in apply
-    assert "secrets.token_hex" in apply
+    assert "secrets.token_hex" in _pull_step()["run"]
+    assert _apply_step()["env"]["INVOCATION_SUFFIX"] == "${{ steps.pull.outputs.invocation-suffix }}"
     assert apply.count("--protected-parameters") == 1
-    assert "--timeout-in-seconds 5400" in apply
+    # The apply keeps its 5400-second run command; only the registry pull takes its own constant limit.
+    assert "local timeout_seconds=5400" in apply
+    assert '--timeout-in-seconds "$timeout_seconds"' in apply
     assert "--instance-view" in apply
     assert "--expand instanceView" not in apply
 
@@ -329,13 +364,28 @@ def test_token_is_unexported_before_any_apply_child_process() -> None:
     unset = script.index("unset GHCR_ACTIONS_TOKEN")
     redeclare = script.index('declare GHCR_ACTIONS_TOKEN="$PROTECTED_GHCR_ACTIONS_TOKEN"')
     first_apply_child = script.index('APPLY_ACC="$(mktemp)"')
-    show_block = script[script.index("az vm run-command show") : script.index("MANAGED_STATE=")]
+    apply_show = script.index('"managed apply result on ${VM}"')
+    show_block = script[apply_show : script.index("MANAGED_STATE=")]
     delete_block = script[
         script.index("az vm run-command delete") : script.index("trap cleanup_managed_command")
     ]
 
     assert unset < redeclare < first_apply_child
     assert "export GHCR_ACTIONS_TOKEN" not in script
+    # Every protected value is unexported, by the step that holds it, before that step's first child: the apply holds
+    # the two apply secrets, and the pull step the registry pull's job token, which the apply never receives.
+    first_child = script.index("yq 'length'")
+    for name in ("GHCR_ACTIONS_TOKEN", "HERMES_RUNTIME_SECRETS_B64"):
+        assert script.index(f"unset {name}") < script.index(f"readonly {name}") < first_child, name
+        assert f"export {name}" not in script, name
+    pull = _pull_step()["run"]
+    assert (
+        pull.index("unset REGISTRY_PULL_TOKEN")
+        < pull.index("readonly REGISTRY_PULL_TOKEN")
+        < pull.index("yq 'length'")
+    )
+    assert "export REGISTRY_PULL_TOKEN" not in pull
+    assert "REGISTRY_PULL_TOKEN" not in _apply_step()["env"] and "readonly REGISTRY_PULL_TOKEN" not in script
     assert "GHCR_ACTIONS_TOKEN" not in show_block
     assert "GHCR_ACTIONS_TOKEN" not in delete_block
 
@@ -370,13 +420,13 @@ def test_always_cleanup_uses_only_the_non_secret_manifest() -> None:
 
     assert "always()" in cleanup["if"]
     assert cleanup["env"]["MANAGED_COMMAND_MANIFEST"] == (
-        "${{ steps.apply.outputs.managed-command-manifest }}"
+        "${{ steps.pull.outputs.managed-command-manifest }}"
     )
     assert "GHCR" not in str(cleanup)
     assert "az vm run-command delete" in cleanup["run"]
     assert "run_with_retry" in cleanup["run"]
     assert "jq -r" in cleanup["run"]
-    assert "managed-command-manifest=" in apply
+    assert "managed-command-manifest=" in _pull_step()["run"]
     assert "{vm: $vm, command: $command}" in apply
 
 
@@ -452,6 +502,7 @@ case "$1" in
   '.[0].vm-name') echo vm-test ;;
   '.[0].apply-script') printf '%s\n' "${FAKE_YQ_SCRIPT:-true}" ;;
   '.[0].smoke-units') echo '' ;;
+  '.[0].pull-images | type') echo '!!null' ;;
   *) echo "unexpected yq expression: $1" >&2; exit 2 ;;
 esac
 """,
@@ -587,6 +638,10 @@ def _run_apply(
             "GITHUB_OUTPUT": str(tmp_path / "github-output"),
             "GITHUB_RUN_ATTEMPT": "2",
             "GITHUB_RUN_ID": "123456",
+            "GITHUB_WORKSPACE": str(tmp_path / "caller-workspace"),
+            # The pull step's outputs: the apply reads one suffix and one manifest from it.
+            "INVOCATION_SUFFIX": "abc123def456",  # pragma: allowlist secret (a test nonce)
+            "MANAGED_COMMAND_MANIFEST": str(tmp_path / "managed.jsonl"),
             "PATH": f"{bin_dir}:{env['PATH']}",
             "RG": "rg-test",
             "RUNNER_TEMP": str(tmp_path),
@@ -1111,24 +1166,50 @@ def test_fake_azure_always_cleanup_deletes_manifest_commands(
 def test_two_reusable_invocations_in_one_run_use_different_command_names(
     tmp_path: Path, fake_apply_tools: tuple[Path, Path]
 ) -> None:
-    """A runner nonce prevents same-run reusable jobs from sharing a resource."""
+    """A runner nonce prevents same-run reusable jobs from sharing a resource: the pull step makes it, once per job."""
 
-    first = _run_apply(tmp_path, fake_apply_tools, token="token-one")
-    second = _run_apply(tmp_path, fake_apply_tools, token="token-two")
-    assert first.returncode == 0, first.stderr
-    assert second.returncode == 0, second.stderr
+    bin_dir, state_dir = fake_apply_tools
+    script = tmp_path / "pull.sh"
+    script.write_text(_pull_step()["run"], encoding="utf-8")
+    install = tmp_path / "install.sh"
+    install.write_text(_workflow_step("Install run-command helpers")["run"], encoding="utf-8")
+    installed = subprocess.run(
+        ["bash", str(install)],
+        env={**os.environ, "RUNNER_TEMP": str(tmp_path)},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert installed.returncode == 0, installed.stderr
+    assert stat.S_IMODE((tmp_path / "azure-run-command.lib").stat().st_mode) == 0o600
+    nonces = []
+    for run in ("first", "second"):
+        output = tmp_path / f"github-output-{run}"
+        env = os.environ.copy()
+        env.update(
+            {
+                "FAKE_AZ_STATE_DIR": str(state_dir),
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_RUN_ATTEMPT": "2",
+                "GITHUB_RUN_ID": "123456",
+                "GITHUB_WORKSPACE": str(tmp_path / "caller-workspace"),
+                "MANAGED_APPLY": "true",
+                "PATH": f"{bin_dir}:{env['PATH']}",
+                "REGISTRY_PULL_TOKEN": "pull-token",
+                "REGISTRY_PULL_USERNAME": "actor",
+                "RG": "rg-test",
+                "RUNNER_TEMP": str(tmp_path),
+                "TARGETS_YAML": "ignored-by-fake-yq",
+            }
+        )
+        done = subprocess.run(["bash", str(script)], env=env, text=True, capture_output=True, check=False)
+        assert done.returncode == 0, done.stderr
+        outputs = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        assert outputs["managed-command-manifest"].endswith(f"-{outputs['invocation-suffix']}.jsonl")
+        assert Path(outputs["managed-command-manifest"]).is_file()
+        nonces.append(outputs["invocation-suffix"])
 
-    output_lines = (tmp_path / "github-output").read_text(encoding="utf-8").splitlines()
-    manifests = [
-        line.removeprefix("managed-command-manifest=")
-        for line in output_lines
-        if line.startswith("managed-command-manifest=")
-    ]
-    assert len(manifests) == 2
-    assert manifests[0] != manifests[1]
-    first_command = yaml.safe_load(Path(manifests[0]).read_text(encoding="utf-8"))["command"]
-    second_command = yaml.safe_load(Path(manifests[1]).read_text(encoding="utf-8"))["command"]
-    assert first_command != second_command
+    assert re.fullmatch(r"[0-9a-f]{12}", nonces[0]) and nonces[0] != nonces[1]
 
 
 def test_container_only_path_is_tied_to_canonical_governance() -> None:

@@ -1,0 +1,128 @@
+name: 'Write a release to Linear'
+description: |
+  Records one deployed commit as a release in a Linear release pipeline (PLA-2606): syncs the release and the issues its
+  commits name, makes sure the release exists when the scan found no new commits, then moves it to a stage. It is the one
+  place the pinned linear/linear-release-action steps are written for agent-platform and tc-web.
+
+  It skips with a notice when `access-key` is empty, so a pipeline with no key yet is never an error. It does not guard
+  against a Linear outage: the calling job sets `continue-on-error: true`, so a write never fails a deploy. The calling
+  job needs `contents: read` and no `id-token`, because Linear's action is third-party code. The access key stays the
+  caller's: agent-platform reads LINEAR_RELEASE_KEY_<PIPELINE> from its repository secrets, tc-web reads
+  LINEAR_RELEASE_KEY_TC_WEB.
+
+  Usage:
+    - uses: three-cubes/tc-pipelines/.github/actions/linear-release@<sha> # <tag>
+      with:
+        access-key: ${{ secrets.LINEAR_RELEASE_KEY_TC_WEB }}
+        pipeline: tc-web
+        key-name: LINEAR_RELEASE_KEY_TC_WEB
+        version: ${{ github.event.workflow_run.head_sha }}
+        sha: ${{ github.event.workflow_run.head_sha }}
+        stage: Released
+
+inputs:
+  access-key:
+    description: The pipeline's Linear access key. Empty skips the whole action with a notice.
+    required: false
+    default: ''
+  pipeline:
+    description: The pipeline's name, for the notice shown when the key is missing.
+    required: true
+  key-name:
+    description: The name of the secret that holds the access key, for the same notice.
+    required: true
+  version:
+    description: The release's version, the string Linear keys the release on.
+    required: true
+  sha:
+    description: The commit to scan. The checkout is moved to it, so the scan covers exactly that commit and no newer one. Needed when `sync` is true.
+    required: false
+    default: ''
+  sync:
+    description: "'true' (the default) checks out `sha`, syncs the release and its issues, and makes sure the release exists. 'false' writes the stage only."
+    required: false
+    default: 'true'
+  name:
+    description: The release's name. Empty keeps the name Linear already holds.
+    required: false
+    default: ''
+  include-paths:
+    description: Only the issues whose commits changed these paths join the release. Empty includes them all.
+    required: false
+    default: ''
+  stage:
+    description: The stage to move the release to. Empty writes no stage.
+    required: false
+    default: ''
+  description:
+    description: The description written with the stage. Empty sets none.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Skip a pipeline with no access key yet
+      id: key
+      shell: bash
+      env:
+        ACCESS_KEY: ${{ inputs.access-key }}
+        PIPELINE: ${{ inputs.pipeline }}
+        KEY_NAME: ${{ inputs.key-name }}
+      run: |
+        if [ -n "$ACCESS_KEY" ]; then
+          echo "present=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::notice::no access key for the $PIPELINE pipeline yet. next: create the pipeline in Linear (Settings > Releases) and set the repository secret $KEY_NAME"
+        fi
+
+    # Check out the default branch, then move to the commit in a step: a job that runs for an already-merged commit holds
+    # `contents: read` and no stored credentials, and the sync scans history up to HEAD (the linear action has no head
+    # input), so HEAD must be the deployed commit, not a newer main.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+      with:
+        fetch-depth: 0 # the sync scans commit history for issue keys
+        persist-credentials: false
+
+    - name: Move to the commit to scan
+      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+      shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+      run: |
+        set -euo pipefail
+        [ -n "$SHA" ] || { echo "linear-release: sync needs a sha; fix: pass the commit to scan as sha" >&2; exit 1; }
+        git checkout --detach "$SHA"
+
+    - name: Sync the release and its issues
+      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+      uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0.18.4
+      with:
+        access_key: ${{ inputs.access-key }}
+        command: sync
+        version: ${{ inputs.version }}
+        name: ${{ inputs.name }} # empty for a release that keeps its own name
+        include_paths: ${{ inputs.include-paths }}
+
+    # A re-run at the same commit scans no new commits, and `sync` then creates nothing, so the stage write would fail.
+    # Scanning from HEAD (the ref itself is excluded) is a metadata-only sync that makes sure the release exists.
+    - name: Make sure the release exists when the scan found no commits
+      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+      uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0.18.4
+      with:
+        access_key: ${{ inputs.access-key }}
+        command: sync
+        base_ref: HEAD
+        version: ${{ inputs.version }}
+        include_paths: ${{ inputs.include-paths }}
+
+    - name: Move the release to its stage
+      if: steps.key.outputs.present == 'true' && inputs.stage != ''
+      uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0.18.4
+      with:
+        access_key: ${{ inputs.access-key }}
+        command: update
+        version: ${{ inputs.version }}
+        stage: ${{ inputs.stage }}
+        description: ${{ inputs.description }}

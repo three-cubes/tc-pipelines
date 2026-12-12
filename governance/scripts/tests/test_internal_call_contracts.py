@@ -174,7 +174,8 @@ def test_the_scan_found_calls_to_check() -> None:
     """A scan that silently matches nothing would pass every assertion below."""
     # agent-platform calls its actions by ./execution/pipelines/ paths this scan does not read, so
     # it finds fewer calls there than in the public layout.
-    floor = 10 if PLATFORM_ROOT == REPO_ROOT else 5
+    # The scheduled runs no longer call event-dispatch.yml (report-run.yml alerts them, PLA-1387), so three remain here.
+    floor = 10 if PLATFORM_ROOT == REPO_ROOT else 3
     assert len(CALLS) >= floor, (
         f"only {len(CALLS)} internal calls discovered — the `uses:` patterns "
         f"have probably drifted, so these contracts are no longer being checked."

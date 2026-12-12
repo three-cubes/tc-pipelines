@@ -57,8 +57,20 @@ def test_the_installed_command_refuses_a_repository_outside_the_allowlist(instal
         check=False,
     )
     assert result.returncode == 2
+    assert "expected one of three-cubes/agent-platform, three-cubes/kairix" in result.stderr
+
+
+def test_the_installed_command_refuses_the_archived_tc_agent_zone(installed_queue_pr: Path) -> None:
+    """1493:US1.2"""
+    result = subprocess.run(
+        [str(installed_queue_pr), "182", "--head", SHA, "--repo", "three-cubes/tc-agent-zone"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
     assert (
-        "expected one of three-cubes/agent-platform, three-cubes/tc-agent-zone, three-cubes/kairix"
+        "expected one of three-cubes/agent-platform, three-cubes/kairix, got 'three-cubes/tc-agent-zone'"
         in result.stderr
     )
 

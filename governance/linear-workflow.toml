@@ -1,0 +1,47 @@
+# The Linear delivery workflow every shipping team must have (specs/2442-linear-is-the-status-machine).
+# `linear_status_machine.py --check` reads it and Linear; nothing else restates it.
+
+# The status a merged pull request leaves an issue in, until the release completes it.
+merged_status = { name = "Merged", type = "started" }
+
+# Hours a completed release may leave an issue in `merged_status` before the release rule is reported as missing.
+release_grace_hours = 24
+
+# The git automation each event must apply: the status it moves the issue to.
+[events]
+start = "In Progress"
+review = "In Review"
+merge = "Merged"
+
+# Every team Linear lists is named here: `ships = true` (checked) or `exempt = "<reason>"`.
+# A per-team `[teams.KEY.events]` table overrides a status name for that team.
+[teams.PLA]
+ships = true
+[teams.KNO]
+ships = true
+[teams.EXE]
+ships = true
+[teams.SGO]
+ships = true
+[teams.GTM]
+exempt = "go-to-market: no code ships through this repository"
+[teams.DAN]
+exempt = "a personal team"
+[teams.THV]
+exempt = "the parent grouping of the other teams"
+
+# What every shipping team shares beyond the merged status (PLA-2633). `linear_status_machine.py --check` reads it.
+# Labels are not declared: `incident.py` and `event-dispatch.yml` find a label by name or create it on the team.
+[standard]
+statuses = [
+  { name = "Triage", type = "triage" },
+  { name = "Backlog", type = "backlog" },
+  { name = "Todo", type = "unstarted" },
+  { name = "In Progress", type = "started" },
+  { name = "In Review", type = "started" },
+  { name = "Done", type = "completed" },
+  { name = "Canceled", type = "canceled" },
+  { name = "Duplicate", type = "duplicate" },
+]
+# Issue templates that exist once, at workspace scope, so every team files the same shapes.
+issue_templates = ["Defect", "Feature/Change", "Import/Refactor"]

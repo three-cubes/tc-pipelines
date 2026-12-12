@@ -22,7 +22,6 @@ ROOT = Path(__file__).resolve().parents[3]
 # tree's own. Resolve whichever layout this file runs in.
 PLATFORM_ROOT = ROOT if (ROOT / ".github" / "workflows").is_dir() else ROOT.parents[1]
 CLI = ROOT / "actions/preparation-writeback/preparation_writeback.py"
-WRITER = PLATFORM_ROOT / ".github/workflows/preparation-writeback.yml"
 ACTION = ROOT / "actions/preparation-writeback/action.yml"
 
 
@@ -593,14 +592,6 @@ def test_authenticated_fetch_uses_real_git_without_persistent_credentials(
         ).returncode
         == 1
     )
-
-
-def test_private_consumer_fetch_receives_the_read_token_in_the_fetch_step() -> None:
-    workflow = yaml.safe_load(WRITER.read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["write-preparation"]["steps"]
-    fetch = next(step for step in steps if step.get("name") == "Validate and apply without executing PR code")
-    assert "preparation_writeback.py fetch" in fetch["run"]
-    assert fetch["env"]["GITHUB_READ_TOKEN"] == "${{ github.token }}"
 
 
 @pytest.mark.parametrize(

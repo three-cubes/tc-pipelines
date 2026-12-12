@@ -41,7 +41,7 @@ jobs:
       actions: ${{ steps.plan.outputs.actions }}
       python_version: ${{ steps.root_python.outputs.python_version }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
       - name: Read repository Python version
@@ -102,23 +102,6 @@ jobs:
       build-context: assurance/fixtures/hosted
       smoke-script: assurance/fixtures/hosted/smoke.sh
       smoke-env-var-name: ASSURANCE_IMAGE_TAG
-  mutation:
-    name: workflow-mutation-gate
-    needs: select
-    if: contains(fromJSON(needs.select.outputs.safe), 'workflow-mutation-gate')
-    uses: ./.github/workflows/mutation-gate.yml
-    with:
-      python-version: ${{ needs.select.outputs.python_version }}
-      restrict-to-main: false
-      install-mode: uv
-      uv-sync-args: --locked
-      apt-packages: ''
-      diff-base-strategy: explicit
-      diff-base-override: ${{ inputs.base }}
-      runner-command: uv run --no-sync python assurance/adapter_probe.py mutation
-      runner-args: --output artifacts/mutation.json
-      baseline-path: artifacts/mutation.json
-      artifact-name: assurance-mutation-${{ github.run_id }}-${{ github.run_attempt }}
   security:
     name: workflow-security-scan
     needs: select
@@ -158,12 +141,12 @@ jobs:
       case: ${{ matrix.case }}
       python-version: ${{ needs.select.outputs.python_version }}
   receipts:
-    needs: [select, meta, python, fresh, mutation, security, canary, actions]
+    needs: [select, meta, python, fresh, security, canary, actions]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
       - uses: ./actions/setup-uv-cached

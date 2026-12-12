@@ -111,6 +111,24 @@ def test_a_per_agent_app_reads_its_own_client_id(tmp_path: Path) -> None:
     assert out.get("client-id") == "Iv23liBuilder"
 
 
+def test_the_export_app_reads_its_own_id_and_key(tmp_path: Path) -> None:  # 569:US1.2
+    out = run_vault_step(
+        tmp_path,
+        {"github-app-export-id": "5509648", "github-app-export-key": PEM},
+        agent="export",
+    )
+    assert out.get("app-id") == "5509648"
+
+
+def test_an_unlisted_agent_selector_is_still_refused() -> None:  # 569:US1.2
+    env = {**os.environ, "AGENT": "stranger", "KV": "kv-test", "GITHUB_OUTPUT": os.devnull}
+    result = subprocess.run(
+        ["bash", "-c", vault_step()["run"]], capture_output=True, text=True, env=env, check=False
+    )
+    assert result.returncode != 0
+    assert "unknown agent 'stranger'" in result.stdout + result.stderr
+
+
 def test_exactly_one_mint_step_runs_and_only_the_fallback_names_app_id() -> None:
     """Naming `app-id` warns even when empty, so the client-ID mint must not name it."""
     steps = {step.get("id"): step for step in action()["runs"]["steps"]}

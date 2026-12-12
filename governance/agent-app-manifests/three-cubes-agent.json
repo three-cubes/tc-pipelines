@@ -1,0 +1,18 @@
+{
+  "name": "three-cubes-agent",
+  "description": "The canonical org GitHub App (three-cubes-agent[bot]). Opens and arms agent and Renovate pull requests, runs Renovate, orders the merge queue and prunes dead branches in agent-platform, minted in CI from kv-tc-agent-platform-ci. Not a repo admin. Derived from the workflows' permission-* inputs and held by assurance/checks/tests/test_app_permission_manifest.py.",
+  "url": "https://github.com/three-cubes/agent-platform",
+  "public": false,
+  "default_events": [],
+  "hook_attributes": { "active": false },
+  "default_permissions": {
+    "checks": "read",
+    "contents": "write",
+    "issues": "write",
+    "metadata": "read",
+    "pull_requests": "write",
+    "statuses": "write",
+    "vulnerability_alerts": "read",
+    "workflows": "write"
+  }
+}

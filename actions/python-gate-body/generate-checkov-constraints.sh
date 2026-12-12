@@ -2,16 +2,16 @@
 # Regenerate checkov-constraints.txt from scanner-versions.json (PLA-471).
 #
 # The compiled resolution of the catalogued Checkov, with the asteval override the
-# provisioner applies, is written to this directory's checkov-constraints.txt and to
-# the copy the tc-fitness wheel ships (when the monorepo layout is present), so the
-# provisioner and `tc-fitness-install-checkov` install the same exact environment.
-# A Checkov bump is: edit scanner-versions.json, run this script, review the diff, commit.
+# provisioner applies, is written to this directory's checkov-constraints.txt, which the
+# gate's provisioner installs from. A Checkov bump is: edit scanner-versions.json, run
+# this script, review the diff, commit; it edits no file CODEOWNERS holds. The copy the
+# tc-fitness wheel ships (assurance/fitness/src/tc_fitness/) is the engine's own pin and
+# moves with an engine release, by copying this file over it (ADR-0047 amendment 8).
 # The committed pins are preferences, so a rerun at the same Checkov changes nothing;
 # set UPGRADE=1 to refresh the transitive pins as well.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-packaged="$here/../../../../assurance/fitness/src/tc_fitness/checkov-constraints.txt"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -29,13 +29,10 @@ cat >"$work/out.txt" <<'HEADER'
 # it or at another version.
 # Generated: do not edit. When scanner-versions.json moves Checkov, run
 #   bash execution/pipelines/actions/python-gate-body/generate-checkov-constraints.sh
-# review the diff and commit both copies.
+# review the diff and commit it.
 HEADER
 uv pip compile "$work/in.txt" --overrides "$work/overrides.txt" --python-version 3.12 --universal \
   --no-header --no-annotate ${UPGRADE:+--upgrade} --output-file "$work/pins.txt" >/dev/null
 cat "$work/pins.txt" >>"$work/out.txt"
 
 cp "$work/out.txt" "$here/checkov-constraints.txt"
-if [ -d "$(dirname "$packaged")" ]; then
-  cp "$work/out.txt" "$packaged"
-fi

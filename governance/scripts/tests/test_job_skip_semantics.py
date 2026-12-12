@@ -60,29 +60,16 @@ CLOSURE_EXEMPT: dict[tuple[str, str], str] = {
 # not a merge signal. A notifier runs only when a lane did not succeed and
 # reports that elsewhere; its own conclusion gates nothing.
 NOTIFIERS = {
-    ("nightly.yml", "alert"): (
-        "Alerts Linear when the scheduled nightly tier does not succeed; Nightly "
-        "is not a required status context."
-    ),
-    ("nightly-watchdog.yml", "alert"): (
-        "Alerts Linear when no scheduled Nightly success is fresh; the watchdog "
-        "is not a required status context."
+    ("release-deploy.yml", "settle"): (
+        "Moves the settled ref of each group whose image and every deploy succeeded (PLA-2151, PLA-2138); it runs after "
+        "an Advance that ended red for a failed deploy, which already ends that run red through its own job, and the "
+        "ref of a failed group stays so the next release selects it again. Release deploys is not a required status "
+        "context."
     ),
     ("ci-credentials.yml", "alert"): (
         "Alerts Linear when a scheduled check finds a stored CI credential no longer "
         "works; the workflow is not a required status context."
     ),
-    **{
-        (workflow, "alert"): (
-            "Alerts Linear (PLA-421) when a scheduled kairix run in memory/ does not "
-            "succeed; the workflow is not a required status context."
-        )
-        for workflow in (
-            "memory-eval-locomo-nightly.yml",
-            "memory-soak-suite.yml",
-            "memory-mutation-suite.yml",
-        )
-    },
 }
 
 

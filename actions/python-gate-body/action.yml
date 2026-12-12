@@ -97,7 +97,7 @@ runs:  # ${{ inputs.probe-undeclared-input }}
       # install` has run that includes every `node_modules` tree. Measured on
       # a consumer: 79s here, against 1.1s in a job that installs uv first.
     - name: Locked uv install
-      uses: three-cubes/tc-pipelines/actions/setup-uv-cached@b0268816c0dfa911da7b59b03b8b58f7292e7295 # v2.2.1 candidate
+      uses: three-cubes/tc-pipelines/actions/setup-uv-cached@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
       with:
         uv-version: ${{ inputs.uv-version }}
         python-version: ${{ inputs.python-version }}
@@ -133,7 +133,7 @@ runs:  # ${{ inputs.probe-undeclared-input }}
     # ── Node / pnpm half (opt-in) ───────────────────────────────────────
     - name: Set up pnpm
       if: inputs.run-node == 'true'
-      uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
         version: ${{ inputs.pnpm-version }}
     - name: Set up Node

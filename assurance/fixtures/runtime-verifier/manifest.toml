@@ -1,0 +1,6 @@
+# The released runtime verifier that release admission pins (protected_evidence.RUNTIME_VERIFIER), vendored as
+# its wheel so the tests run that exact release with no network. Built with `uv build --wheel` (uv 0.12.22)
+# from a checkout of tag v0.16.1. Moving the pin means vendoring the new release here.
+source = "git+https://github.com/three-cubes/tc-fitness.git@8d39d7e2f5b5d9daae778ec8195e344b0e7cc396"  # pragma: allowlist secret
+commit = "80c5fe7f5edeb1b1b15895ce18be9505d5407ccc"  # pragma: allowlist secret
+wheel = "three_cubes_fitness-0.16.1-py3-none-any.whl"

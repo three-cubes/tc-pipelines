@@ -108,30 +108,3 @@ def test_required_context_is_explicitly_red_when_preparation_changed_the_pr() ->
     assert step["env"]["EVALUATED"] == "${{ needs.gate.outputs.evaluated }}"
     assert '[[ "$EVALUATED" == "true" ]]' in step["run"]
     assert "exit 1" in step["run"]
-
-
-def test_existing_post_ci_run_writes_preparation_and_arms_no_merge() -> None:
-    jobs = _load(SKELETONS / "preparation-writeback.yml.tmpl")["jobs"]
-    assert set(jobs) == {"preparation-writeback"}
-    assert "preparation-writeback.yml" in str(jobs["preparation-writeback"].get("uses", ""))
-
-
-def test_writeback_result_protocol_is_explicit() -> None:
-    workflow = _load(WORKFLOWS / "preparation-writeback.yml")
-    result = _workflow_outputs(workflow)["result"]
-    assert result["value"] == "${{ jobs.write-preparation.outputs.result }}"
-    assert {"changed", "no-artifact", "ineligible"}.issubset(
-        {
-            value
-            for line in (WORKFLOWS / "preparation-writeback.yml").read_text(encoding="utf-8").splitlines()
-            if (value := line.strip().removeprefix("result=")) != line.strip()
-        }
-    )
-
-
-def test_private_fetch_receives_the_ephemeral_read_token_in_its_own_step() -> None:
-    workflow = _load(WORKFLOWS / "preparation-writeback.yml")
-    steps = _steps(workflow["jobs"]["write-preparation"])
-    fetch = next(step for step in steps if step.get("name") == "Validate and apply without executing PR code")
-    assert "preparation_writeback.py fetch" in fetch["run"]
-    assert fetch["env"]["GITHUB_READ_TOKEN"] == "${{ github.token }}"

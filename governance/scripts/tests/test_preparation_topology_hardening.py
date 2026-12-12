@@ -55,15 +55,3 @@ def test_preparation_uses_only_the_closed_trusted_ruff_policy() -> None:
     assert "pnpm install" not in names
     action_text = (ROOT / "actions/python-preparation/action.yml").read_text()
     assert "if [[ -f pyproject.toml ]]; then" in action_text
-
-
-def test_writer_bootstraps_private_tools_and_uses_only_the_fixed_policy() -> None:
-    path = PLATFORM_ROOT / ".github/workflows/preparation-writeback.yml"
-    steps = _steps(path, "write-preparation")
-    bootstrap = next(step for step in steps if step.get("id") == "bootstrap")
-    assert "github-app-token@" in bootstrap["uses"]
-    checkout = next(step for step in steps if step["name"] == "Checkout trusted receipt validator")
-    assert checkout["with"]["token"] == "${{ steps.bootstrap.outputs.token }}"
-    assert checkout["with"]["ref"] == "${{ inputs.trusted-validator-ref }}"
-    apply = next(step for step in steps if step.get("id") == "apply")
-    assert '--expected-policy "python-ruff-v1"' in apply["run"]

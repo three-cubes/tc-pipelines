@@ -5,7 +5,7 @@ description: |
   is not `active`.
 
   Usage:
-    - uses: three-cubes/tc-pipelines/.github/actions/smoke-systemctl@f82eb3c5ea0addbfa13c41f4034e5ba107620aed # v2.2.1
+    - uses: three-cubes/tc-pipelines/.github/actions/smoke-systemctl@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
       with:
         resource-group: RG-AGENTS-CORE
         vm-name: vm-openclaw

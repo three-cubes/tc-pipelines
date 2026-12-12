@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -72,8 +73,25 @@ def test_semantic_bump_updates_project_lock_changelog_and_receipt(
     changelog = (project / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## [Unreleased]\n\n## [1.2.4] — 2099-09-18" in changelog
     receipt = json.loads((project / ".release-prepared.json").read_text(encoding="utf-8"))
-    assert receipt["version"] == "v1.2.4"
-    assert receipt["version_file"] == ""
+    # 1283:US1.1 — the receipt names the release, and keeps the two checksum fields a reader pinned before PLA-1283
+    # compares exactly, so a consumer that bumps the action without release.yml still releases.
+    assert {key: receipt[key] for key in ("schema", "version", "changelog", "version_file")} == {
+        "schema": "three-cubes/release-preparation/v1",
+        "version": "v1.2.4",
+        "changelog": "CHANGELOG.md",
+        "version_file": "",
+    }
+    assert set(receipt) == {
+        "schema",
+        "version",
+        "changelog",
+        "changelog_sha256",
+        "version_file",
+        "version_file_sha256",
+    }
+    # The values the pre-PLA-1283 reader recomputed and compared, so its exact match holds on this writer's receipt.
+    assert receipt["changelog_sha256"] == hashlib.sha256((project / "CHANGELOG.md").read_bytes()).hexdigest()
+    assert receipt["version_file_sha256"] == ""
 
 
 def test_semantic_bump_reads_a_plain_version_when_the_caller_forces_colour(

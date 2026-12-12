@@ -114,6 +114,8 @@ def prepare(
     if version_file is not None:
         _write(version_file, f"{label}\n")
 
+    # The two checksum fields are read by no current reader; they stay until every pinned release.yml holds the reader
+    # that ignores them, then the PLA-1283 follow-up drops them here and in public_export.py (reader-first rollout).
     receipt: dict[str, str] = {
         "schema": SCHEMA,
         "version": version,

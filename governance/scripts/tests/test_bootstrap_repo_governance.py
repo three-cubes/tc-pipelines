@@ -304,7 +304,6 @@ def test_wiring_render_resolves_every_token(tmp_path: Path) -> None:
         "Makefile",
         "scripts/checks/_core_catalogue.py",
         ".github/workflows/ci.yml",
-        ".github/workflows/preparation-writeback.yml",
     ):
         text = (out_dir / rel).read_text(encoding="utf-8")
         leftovers = TEMPLATE_TOKEN_RE.findall(text)
@@ -413,20 +412,13 @@ def test_queue_less_wiring_promotes_pr_evidence_instead_of_rerunning_the_gate(
     assert {"actions", "checks", "contents", "pull-requests"} <= set(workflow["permissions"])
 
 
-def test_wiring_preparation_writeback_listens_to_the_rendered_quality_workflow_and_arms_no_merge(
-    tmp_path: Path,
-) -> None:
-    """A workflow_run listener must track the workflow name, and the writer arms no merge (native auto-merge does)."""
+def test_wiring_renders_the_quality_workflow_and_no_preparation_writeback(tmp_path: Path) -> None:
+    """971:US1.4 The reusable that wrote a preparation back is deleted, so the render holds no caller of it."""
     out_dir = tmp_path / "wire"
     assert _render(out_dir).returncode == 0
 
-    ci = yaml.safe_load((out_dir / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    writer = yaml.safe_load(
-        (out_dir / ".github/workflows/preparation-writeback.yml").read_text(encoding="utf-8")
-    )
-    triggers = writer.get(True, writer.get("on"))
-    assert triggers["workflow_run"]["workflows"] == [ci["name"]]
-    assert set(writer["jobs"]) == {"preparation-writeback"}
+    assert (out_dir / ".github/workflows/ci.yml").is_file()
+    assert not (out_dir / ".github/workflows/preparation-writeback.yml").exists()
     assert not (out_dir / ".github/workflows/auto-merge.yml").exists()
 
 

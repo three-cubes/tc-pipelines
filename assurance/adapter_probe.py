@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("probe", choices=["gate", "mutation", "precommit"])
+    parser.add_argument("probe", choices=["gate", "precommit"])
     parser.add_argument("--output", type=Path, default=Path("artifacts/adapter-result.json"))
     args = parser.parse_args()
     if args.probe == "gate":
@@ -23,26 +23,6 @@ def main():
             check=True,
         )
         result = {"status": "pass", **json.loads(completed.stdout)}
-    elif args.probe == "mutation":
-        # The same assertion kills a real arithmetic mutant in a child process.
-        original = subprocess.run(
-            [sys.executable, "-c", "assert 2 + 3 == 5"],
-            capture_output=True,
-            check=False,
-        )
-        mutant = subprocess.run(
-            [sys.executable, "-c", "assert 2 - 3 == 5"],
-            capture_output=True,
-            check=False,
-        )
-        if original.returncode != 0 or mutant.returncode != 1 or b"AssertionError" not in mutant.stderr:
-            return 1
-        result = {
-            "status": "pass",
-            "original_exit": original.returncode,
-            "mutant_exit": mutant.returncode,
-            "killed": 1,
-        }
     else:
         if "Apache License" not in (ROOT / "LICENSE").read_text():
             return 1

@@ -1,4 +1,4 @@
-name: auto-merge-on-green
+name: "Reusable — auto-merge-on-green"
 
 # Reusable (workflow_call) TEMPLATE for SAFE lights-out merge (SGO-166).
 #
@@ -76,7 +76,7 @@ jobs:
     steps:
       - name: Mint three-cubes-agent App token (WIF, secret-free)
         id: app
-        uses: three-cubes/tc-pipelines/.github/actions/github-app-token@b0268816c0dfa911da7b59b03b8b58f7292e7295 # post-v2.2.0
+        uses: three-cubes/tc-pipelines/.github/actions/github-app-token@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
         with:
           client-id: ${{ inputs.azure-client-id }}
           tenant-id: ${{ inputs.azure-tenant-id }}

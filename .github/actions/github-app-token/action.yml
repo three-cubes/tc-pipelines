@@ -14,7 +14,7 @@ description: |
       github-threecubes-agent-app-id, and -private-key).
     - Job permissions: id-token: write (WIF) and contents: read.
 
-  Per-agent Apps (SGO-163): set `agent: builder|shape|consultant|growth` to mint as
+  Per-agent Apps (SGO-163): set `agent: builder|shape|consultant|growth|export|approvals` to mint as
   that agent's own App identity (reads github-app-<agent>-{id,key} from the vault).
   Omit `agent` for the canonical three-cubes-agent App. See
   governance/agent-sdlc-access-and-hitl.md.
@@ -23,7 +23,7 @@ description: |
     permissions: { id-token: write, contents: read }
     steps:
       - id: app
-        uses: three-cubes/tc-pipelines/.github/actions/github-app-token@933274c58b631acf54d94e95d7495daf9180fdac # post-v2.2.0
+        uses: three-cubes/tc-pipelines/.github/actions/github-app-token@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
         with:
           client-id:       {{ vars.AZURE_CLIENT_ID }}
           tenant-id:       {{ vars.AZURE_TENANT_ID }}
@@ -48,7 +48,8 @@ inputs:
     default: kv-tc-agents
   agent:
     description: >-
-      Per-agent App selector (builder|shape|consultant|growth). When set, the
+      Per-agent App selector (builder|shape|consultant|growth|export|approvals; approvals is the
+      tc-agent-approvals App only claude-approvals.yml uses, ADR-0047 amendment 9). When set, the
       action reads github-app-<agent>-id / github-app-<agent>-key from the vault,
       overriding app-id-secret / private-key-secret. Empty = the canonical
       three-cubes-agent App (the app-id-secret / private-key-secret defaults).
@@ -156,7 +157,7 @@ runs:
   using: composite
   steps:
     - name: Azure login (WIF)
-      uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@b0268816c0dfa911da7b59b03b8b58f7292e7295 # v2.2.1
+      uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
       with:
         client-id: ${{ inputs.client-id }}
         tenant-id: ${{ inputs.tenant-id }}
@@ -182,12 +183,12 @@ runs:
             app_id_secret="${APP_ID_SECRET}"
             client_id_secret="${CLIENT_ID_SECRET}"
             pk_secret="${PK_SECRET}" ;;
-          builder|shape|consultant|growth)
+          builder|shape|consultant|growth|export|approvals)
             app_id_secret="github-app-${AGENT}-id"
             client_id_secret="github-app-${AGENT}-client-id"
             pk_secret="github-app-${AGENT}-key" ;;
           *)
-            echo "::error::github-app-token: unknown agent '${AGENT}' (expected builder|shape|consultant|growth, or empty for three-cubes-agent)"
+            echo "::error::github-app-token: unknown agent '${AGENT}' (expected builder|shape|consultant|growth|export|approvals, or empty for three-cubes-agent)"
             exit 1 ;;
         esac
         # Mint with the client ID when the vault holds one; the App ID is the
@@ -219,7 +220,7 @@ runs:
     - name: Mint installation token
       id: app-token
       if: steps.kv.outputs.client-id != ''
-      uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
       with:
         client-id: ${{ steps.kv.outputs.client-id }}
         private-key: ${{ steps.kv.outputs.private-key }}
@@ -237,7 +238,7 @@ runs:
     - name: Mint installation token (App ID fallback)
       id: app-token-by-app-id
       if: steps.kv.outputs.client-id == ''
-      uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
       with:
         app-id: ${{ steps.kv.outputs.app-id }}
         private-key: ${{ steps.kv.outputs.private-key }}

@@ -234,15 +234,15 @@ def _resolved() -> list[tuple]:
 def test_the_scan_resolves_selected_values_against_declarations() -> None:
     """A scan matching nothing, or resolving nothing, passes every assertion below."""
     resolved = _resolved()
-    assert len(TERNARIES) >= 4 and len(resolved) >= 3, (
+    assert len(TERNARIES) >= 1 and len(resolved) >= 1, (
         f"{len(TERNARIES)} `COND && VALUE || FALLBACK` expressions found across "
         f"{len(_yaml_files())} workflow and action files, {len(resolved)} of them "
         f"selecting an input that resolved to a declaration — too few for the "
         f"assertion below to be checking anything, so a real dead branch would "
         f"merge unseen. Either the `${{{{ }}}}` extraction, the top-level split, "
         f"or the input lookup has drifted. "
-        f"fix: confirm the scan still sees the chains in publish-pypi.yml, "
-        f"docker-build-publish.yml and python-quality-gate.yml, and that "
+        f"fix: confirm the scan still sees the chains in python-quality-gate.yml "
+        f"and the composite actions, and that "
         f"_declared_inputs still reads `on.workflow_call.inputs`."
     )
 

@@ -13,21 +13,22 @@ from github_evidence import archive_member, download
 from receipt import ReceiptError, digest, output_path, read
 
 # Released v0.16.1 adds the public runtime verifier; do not fork its validator or
-# change the repository's independently pinned compatibility-engine baseline.
+# change the repository's independently pinned compatibility-engine baseline. Moving this pin
+# means vendoring the new release in assurance/fixtures/runtime-verifier/, which the tests run.
 RUNTIME_VERIFIER = (
     "git+https://github.com/three-cubes/tc-fitness.git@8d39d7e2f5b5d9daae778ec8195e344b0e7cc396"
 )
+# The command that runs the released verifier. A test passes the vendored copy of the same
+# release as `verifier`, so it fetches and builds nothing.
+RUNTIME_VERIFIER_COMMAND = ("uvx", "--from", RUNTIME_VERIFIER, "tc-fitness-runtime-contract")
 
 
-def verify_runtime(directory, evidence, policy, head):
+def verify_runtime(directory, evidence, policy, head, verifier=RUNTIME_VERIFIER_COMMAND):
     if not policy["required_checks"] or policy["max_age_seconds"] <= 0:
         raise ReceiptError("protected policy must require fresh runtime checks")
     output = directory / "canonical-verification.json"
     args = [
-        "uvx",
-        "--from",
-        RUNTIME_VERIFIER,
-        "tc-fitness-runtime-contract",
+        *verifier,
         "verify-evidence",
         "--contract",
         str(Path(policy["contract"]).resolve()),
@@ -59,8 +60,16 @@ def verify_runtime(directory, evidence, policy, head):
     result = subprocess.run(args, capture_output=True, text=True, check=False, timeout=120)
     (directory / "canonical-verifier.stdout").write_text(result.stdout)
     (directory / "canonical-verifier.stderr").write_text(result.stderr)
-    if result.returncode or read(output) != {"valid": True, "findings": []}:
-        raise ReceiptError("canonical protected runtime verification failed")
+    try:
+        verdict = read(output) if output.is_file() else None
+    except ValueError as error:  # malformed JSON or a duplicate key: report it with the verifier's output
+        verdict = f"unreadable: {error}"
+    if result.returncode or verdict != {"valid": True, "findings": []}:
+        raise ReceiptError(
+            "canonical protected runtime verification failed"
+            f" (exit {result.returncode}; verdict {json.dumps(verdict)})"
+            f"\nstdout: {result.stdout[-2000:]}\nstderr: {result.stderr[-2000:]}"
+        )
 
 
 def validate_provenance(run, selection, policy):

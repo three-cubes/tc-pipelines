@@ -23,6 +23,7 @@ reusable-workflow-contract-ci).
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -351,3 +352,92 @@ def test_release_notes_extraction_accepts_a_populated_section(
         f"fix: keep the extractor's stdout as the whole notes file in "
         f".github/workflows/release.yml."
     )
+
+
+# The receipt names the release and nothing else (PLA-1283). These drive the real validate step over a receipt the
+# real preparation command wrote.
+
+
+def _prepared(tmp_path: Path) -> Path:
+    repository = _prepared_release_repository(tmp_path)
+    prepared = subprocess.run(
+        ["python3", str(PREPARE_RELEASE), "--version", RELEASE_VERSION, "--date", "2099-09-09"],
+        capture_output=True,
+        text=True,
+        cwd=repository,
+        check=False,
+    )
+    assert prepared.returncode == 0, prepared.stderr
+    return repository
+
+
+def _validate(repository: Path, version: str = RELEASE_VERSION) -> subprocess.CompletedProcess[str]:
+    step = _prepare_step_run()
+    assert step, f"release.yml has no `{PREPARE_STEP}` step."
+    return _bash(step, repository, version)
+
+
+def _receipt(repository: Path) -> dict[str, str]:
+    return json.loads((repository / ".release-prepared.json").read_text(encoding="utf-8"))
+
+
+def _write_receipt(repository: Path, receipt: dict[str, str]) -> None:
+    (repository / ".release-prepared.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+
+def test_a_prepared_receipt_validates_for_its_own_version(tmp_path: Path) -> None:
+    """1283:US1.2"""
+    validated = _validate(_prepared(tmp_path))
+    assert validated.returncode == 0, validated.stderr
+
+
+def test_a_reviewed_edit_to_the_notes_after_preparation_still_releases(tmp_path: Path) -> None:
+    """1283:US1.3 — the notes come from the edited section, and no checksum forces a new preparation."""
+    repository = _prepared(tmp_path)
+    changelog = repository / "CHANGELOG.md"
+    changelog.write_text(
+        changelog.read_text(encoding="utf-8").replace("- A prepared release item.", f"- {NOTES_SENTINEL}."),
+        encoding="utf-8",
+    )
+    validated = _validate(repository)
+    assert validated.returncode == 0, validated.stderr
+
+    scratch = re.compile(r"(?<![\w/])/tmp/([A-Za-z0-9._-]+)")
+    extract = scratch.sub(lambda m: str(tmp_path / m.group(1)), _extract_step_run())
+    extracted = _bash(extract, repository, RELEASE_VERSION)
+    assert extracted.returncode == 0, extracted.stderr
+    assert NOTES_SENTINEL in (tmp_path / "release-notes.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("version", "v2099.9.8"), ("changelog", "docs/CHANGELOG.md"), ("version_file", "")],
+)
+def test_a_receipt_that_names_another_release_fails(tmp_path: Path, field: str, value: str) -> None:
+    """1283:US1.4"""
+    repository = _prepared(tmp_path)
+    _write_receipt(repository, {**_receipt(repository), field: value})
+    rejected = _validate(repository)
+    assert rejected.returncode != 0
+    assert "does not name this version, changelog and version source" in rejected.stderr
+    assert "fix: run three-cubes/tc-pipelines/actions/prepare-release-metadata" in rejected.stderr
+
+
+def test_a_version_source_that_differs_from_the_tag_fails(tmp_path: Path) -> None:
+    """1283:US1.5 (the control, kept)"""
+    repository = _prepared(tmp_path)
+    (repository / "VERSION").write_text("2099.9.8\n", encoding="utf-8")
+    rejected = _validate(repository)
+    assert rejected.returncode != 0
+    assert "release version source does not match tag" in rejected.stderr
+
+
+def test_a_receipt_with_the_retired_checksums_still_validates(tmp_path: Path) -> None:
+    """1283:US1.6 — a receipt from an older preparation, or the tc-fitness export, carries two unread fields."""
+    repository = _prepared(tmp_path)
+    _write_receipt(
+        repository,
+        {**_receipt(repository), "changelog_sha256": "0" * 64, "version_file_sha256": "0" * 64},
+    )
+    validated = _validate(repository)
+    assert validated.returncode == 0, validated.stderr

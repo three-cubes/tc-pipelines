@@ -29,9 +29,19 @@ jobs:
   deploy-shape:
     if: ${{ inputs.run-for-real }}
     uses: ./.github/workflows/azure-vm-deploy.yml
+    # packages: read lets the reusable pull a target's private `pull-images` with this job's own token.
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
     with:
       resource-group: "RG-EXAMPLE"
-      targets: "vm-example"
+      targets: |
+        - vm-name: vm-example
+          pull-images:
+            - ghcr.io/three-cubes/example@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          apply-script: |
+            true
       op-tag: "v0.0.0-example"
       azure-client-id: "00000000-0000-0000-0000-000000000000"
       azure-tenant-id: "00000000-0000-0000-0000-000000000000"

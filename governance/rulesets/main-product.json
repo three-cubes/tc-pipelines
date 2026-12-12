@@ -21,8 +21,7 @@
       "include": [
         "tc-agent-zone",
         "kairix",
-        "kata",
-        "agent-platform"
+        "kata"
       ],
       "protected": false
     }

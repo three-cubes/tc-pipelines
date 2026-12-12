@@ -45,12 +45,25 @@ RULESET_DIR = (
     _PLATFORM_GOVERNANCE if _PLATFORM_GOVERNANCE.is_dir() else REPO_ROOT / "governance"
 ) / "rulesets"
 
-# The required checks publish from agent-platform's quality gate, and in the
-# public repository from the self-check it keeps as its own CI.
-SELF_CHECK = next(
-    path for path in (WORKFLOW_DIR / "quality-gate.yml", WORKFLOW_DIR / "ci.yml") if path.is_file()
+# The required checks publish from agent-platform's quality gate and its bare
+# no-attribution workflow (kept apart so a manual quality-gate run never reports
+# that context on a pull request's head), and in the public repository from the
+# self-check it keeps as its own CI.
+SELF_CHECKS = tuple(
+    path
+    for path in (
+        WORKFLOW_DIR / "quality-gate.yml",
+        WORKFLOW_DIR / "no-attribution.yml",
+        # The reviewer's head-bound verdict, `Claude Approvals` (agent-platform's ADR-0047 amendment 9).
+        WORKFLOW_DIR / "claude-approvals.yml",
+        # A check that holds a secret runs from the base's workflow definition (pull_request_target), so a pull
+        # request cannot rewrite the step that holds it.
+        WORKFLOW_DIR / "confidential-names.yml",
+        WORKFLOW_DIR / "ci.yml",
+    )
+    if path.is_file()
 )
-LOOP_DISPATCH = WORKFLOW_DIR / "loop-dispatch.yml"
+SELF_CHECK = SELF_CHECKS[0]
 GATE = WORKFLOW_DIR / "python-quality-gate.yml"
 FAN_IN = "gate"
 
@@ -151,6 +164,8 @@ def _required_contexts() -> set[str]:
 
 
 CONTEXTS = sorted(_required_contexts())
+# job id -> (its workflow, the job), across every self-check workflow.
+PUBLISHERS = {(path.name, job_id): job for path in SELF_CHECKS for job_id, job in _jobs(_load(path)).items()}
 SELF_CHECK_JOBS = _jobs(_load(SELF_CHECK))
 NEEDS = list(_jobs(_load(GATE)).get(FAN_IN, {}).get("needs") or [])
 LANES = sorted(set(_jobs(_load(GATE))) - {FAN_IN})
@@ -165,17 +180,20 @@ def test_status_check_strictness_matches_the_live_ruleset(name: str, strict: boo
     assert required["parameters"]["strict_required_status_checks_policy"] is strict
 
 
-def test_self_check_validates_pull_requests_and_queue_candidates() -> None:
-    """The required checks run on every pull request and merge-queue candidate."""
-    triggers = _triggers(SELF_CHECK)
-    assert {"pull_request", "merge_group"} <= set(triggers)
-
-
-def test_loop_dispatch_has_no_idle_hosted_runner_schedule() -> None:
-    """An operational loop is invoked deliberately; cron dry-runs waste CI minutes."""
-    triggers = _triggers(LOOP_DISPATCH)
-    assert "workflow_dispatch" in triggers
-    assert "schedule" not in triggers
+@pytest.mark.parametrize("workflow", SELF_CHECKS, ids=lambda path: path.name)
+def test_self_check_validates_pull_requests_and_queue_candidates(workflow: Path) -> None:
+    """The required checks run on every pull request and merge-queue candidate. A check that holds a secret takes
+    `pull_request_target`, whose workflow definition is the base's, in place of `pull_request`. A publisher that must run
+    only the default branch's code (claude-approvals.yml) takes both as a ``workflow_run`` of a self-check that runs on
+    them."""
+    triggers = _triggers(workflow)
+    names = set(triggers)
+    relayed: set[str] = set()
+    for other in SELF_CHECKS:
+        if _load(other).get("name") in ((triggers.get("workflow_run") or {}).get("workflows") or []):
+            relayed |= set(_triggers(other))
+    reached = names | relayed
+    assert "merge_group" in reached and reached & {"pull_request", "pull_request_target"}
 
 
 def test_release_tags_are_immutable() -> None:
@@ -216,26 +234,28 @@ def test_the_scan_found_contexts_lanes_and_an_aggregation_step() -> None:
 @pytest.mark.parametrize("context", CONTEXTS)
 def test_a_bare_required_context_has_a_top_level_publisher(context: str) -> None:
     publishers = [
-        job_id
-        for job_id, job in SELF_CHECK_JOBS.items()
-        if isinstance(job, dict) and str(job.get("name") or job_id) == context
+        key
+        for key, job in PUBLISHERS.items()
+        if isinstance(job, dict) and str(job.get("name") or key[1]) == context
     ]
-    assert publishers, (
-        f"the rulesets require the status context `{context}` but no top-level "
-        f"job of {SELF_CHECK.name} carries that name, so nothing on a PR to "
+    names = ", ".join(path.name for path in SELF_CHECKS)
+    assert len(publishers) == 1, (
+        f"the rulesets require the status context `{context}` but {len(publishers)} top-level "
+        f"job(s) of {names} carry that name ({publishers}): with none, nothing on a PR to "
         f"this repo ever publishes it. A required context that is never "
         f"reported blocks every PR until the rule is relaxed, and relaxing it "
         f"removes the control. "
-        f"fix: name a top-level job of {SELF_CHECK.name} exactly `{context}`, "
+        f"With two, the later run's result overwrites the other's. "
+        f"fix: name exactly one top-level job of {names} `{context}`, "
         f"or drop the context from {RULESET_DIR.name}/."
     )
-    delegated = sorted(job_id for job_id in publishers if SELF_CHECK_JOBS[job_id].get("uses"))
+    delegated = sorted(key for key in publishers if PUBLISHERS[key].get("uses"))
     assert not delegated, (
-        f"{SELF_CHECK.name}: job(s) {delegated} publish the required context "
+        f"{names}: job(s) {delegated} publish the required context "
         f"`{context}` through a reusable `uses:`. A delegated leg reports as "
         f"`<caller-job> / <leg>`, never the bare `{context}` the rulesets name, "
         f"so the rule is satisfied by nothing and fails on nothing. "
-        f"fix: run the check in a top-level job of {SELF_CHECK.name} named "
+        f"fix: run the check in a top-level job of {names} named "
         f"`{context}`."
     )
 

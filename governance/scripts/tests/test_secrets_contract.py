@@ -233,20 +233,21 @@ def test_the_scan_found_a_secrets_contract_to_check() -> None:
     gate_lanes = {lane for _, target, lane, _, _ in LANE_CASES if "python-gate-body" in target}
     conditions = sum(len(found) for found in CONDITIONS.values())
 
-    # Floors sit near 80% of the population imported from tc-pipelines (19
-    # reusables, 14 declared secrets across 10 of them, 20 references, 3 gate
-    # lanes, 72 conditions, 10 composite actions).
-    assert len(REUSABLES) >= 15, (
+    # Floors sit near 80% of the population the export publishes (11 reusables,
+    # 6 declared secrets across 4 of them, 11 references, 3 gate lanes, 79
+    # conditions in the exported tree (PLA-2434 retired the loop reusables) and 141 here, 10 composite actions; PLA-828
+    # retired the reusables nothing called).
+    assert len(REUSABLES) >= 9, (
         f"only {len(REUSABLES)} reusable workflows discovered — the "
         f"`workflow_call` lookup has drifted, so most of the repo's product is "
         f"no longer being checked."
     )
-    assert len(DECLARED_PAIRS) >= 11 and len(declaring) >= 8, (
+    assert len(DECLARED_PAIRS) >= 5 and len(declaring) >= 3, (
         f"only {len(DECLARED_PAIRS)} declared secrets across {len(declaring)} "
         f"reusables — the `on.workflow_call.secrets` lookup has drifted, so the "
         f"declared-vs-referenced assertions cover almost nothing."
     )
-    assert sites >= 16, (
+    assert sites >= 9, (
         f"only {sites} `${{{{ }}}}` secret references found — the expression "
         f"pattern has drifted, so an undeclared secret would now go unseen."
     )
@@ -255,7 +256,7 @@ def test_the_scan_found_a_secrets_contract_to_check() -> None:
         f"least two lanes to compare, so the lane scan has drifted and a lane "
         f"dropping a secret would no longer be measured against its siblings."
     )
-    assert conditions >= 58, (
+    assert conditions >= 63, (
         f"only {conditions} `if:` conditions found — the condition walk has "
         f"drifted, so a secret read from an unresolvable context would go unseen."
     )
@@ -338,8 +339,7 @@ def test_no_condition_reads_the_secrets_context(workflow: str) -> None:
         f"`secrets` is not available to a job- or step-level condition, so it "
         f"does not resolve, the condition collapses to false, and the step "
         f"skips while the job still reports success. fix: capture the value "
-        f"into a job-level `env:` and test `env.<NAME>` in the `if:`, as "
-        f"docker-build-publish.yml does with HAS_REGISTRY_PASSWORD."
+        f"into a job-level `env:` and test `env.<NAME>` in the `if:`."
     )
 
 

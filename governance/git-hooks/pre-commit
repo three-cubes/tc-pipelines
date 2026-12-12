@@ -1,0 +1,33 @@
+#!/usr/bin/env sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# pre-commit — fix and re-stage the staged files that fail the root text hygiene (PLA-796, PLA-948): `ruff format` on the
+# staged Python, and one final newline and no trailing whitespace on every staged text file; refuse the commit for what
+# it cannot fix (a file with unstaged changes, a file ruff cannot parse), then run the complexity and duplicate-literal
+# rules on the staged Python. CI runs the same rules
+# (the `repo-text-hygiene` gate step), so this only moves the failure to before the commit.
+#
+# Install: `make bootstrap` runs execution/operations/scripts/install-git-hooks.sh, which writes a stub into the
+# repository's hooks directory. The stub runs this file from the checkout being committed in, so one install serves
+# every worktree. It does not set core.hooksPath, so the pre-push replay in this directory stays off.
+#
+# Escape hatch: `git commit --no-verify` skips it. CI still gates the merge.
+set -eu
+
+top="$(git rev-parse --show-toplevel)"
+cd "$top"
+script=assurance/checks/repo_text_hygiene.py
+[ -f "$script" ] || exit 0
+
+if command -v uv >/dev/null 2>&1 && [ -f uv.lock ]; then
+  # Fix and re-stage what can be fixed (PLA-948); a file with unstaged changes is left alone and rejected.
+  uv run --frozen --no-sync python "$script" --staged --restage || exit 1
+  # F16 and F17 on the staged Python, in seconds, instead of at the full preflight.
+  rules=assurance/checks/changed_file_rules.py
+  if [ -f "$rules" ]; then
+    git diff --cached --name-only -z --diff-filter=ACMR -- '*.py' | xargs -0 uv run --frozen --no-sync python "$rules" --index || exit 1
+  fi
+  exit 0
+fi
+echo "pre-commit: uv is not on PATH, so ruff format cannot run; fix: run \`make bootstrap\`" >&2
+exec python3 "$script" --staged
