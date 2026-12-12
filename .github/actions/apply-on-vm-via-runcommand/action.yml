@@ -13,7 +13,7 @@ description: |
       with:
         resource-group: RG-AGENTS-CORE
         vm-name: vm-openclaw
-        deploy-root: ${{ vars.TC_DEPLOY_ROOT }}
+        deploy-root: the value of the repository variable TC_DEPLOY_ROOT
         script: |
           set -e
           export HOME=/root

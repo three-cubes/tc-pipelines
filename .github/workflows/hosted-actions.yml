@@ -85,12 +85,24 @@ jobs:
           upload-coverage-artifact: 'false'
           coverage-xml-path: coverage.xml
           coverage-artifact-name: assurance-unused-coverage
+      - name: Load the linear-release action
+        id: linear-release
+        if: inputs.case == 'action-github-actions-linear-release'
+        uses: ./.github/actions/linear-release
+        with:
+          access-key: ''
+          pipeline: hosted-case
+          key-name: LINEAR_RELEASE_KEY_HOSTED_CASE
+          version: hosted-case
+          sha: ${{ github.sha }}
+          sync: 'false'
       - name: Verify observed outputs
         env:
           CASE_ID: ${{ inputs.case }}
           CODE_CHANGED: ${{ steps.changes.outputs.code-changed }}
           CLOUDFLARED_PATH: ${{ steps.cloudflared.outputs.path }}
           CLOUDFLARED_DIGEST: ${{ steps.cloudflared.outputs.executable-digest }}
+          ACTION_OUTCOME: ${{ steps.linear-release.outcome }}
         run: python3 assurance/verify_adapter.py
       - name: Retain named outputs
         if: always()
