@@ -5,11 +5,14 @@ import hashlib
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
+import tomllib
 import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 import yaml
@@ -18,6 +21,25 @@ from test_hosted_assurance import ROOT, git, hosted_module, repository
 pytestmark = pytest.mark.contract
 
 HOSTED = ".github/workflows/hosted-assurance.yml"
+# The released verifier that release admission runs, vendored as its wheel with the source and digest it was
+# built from: a test runs that exact release and fetches or builds nothing (PLA-806).
+RUNTIME_VERIFIER_FIXTURE = ROOT / "assurance/fixtures/runtime-verifier"
+
+
+def released_runtime_verifier(directory):
+    """The command that runs the vendored release of the verifier, and only that release."""
+    manifest = tomllib.loads((RUNTIME_VERIFIER_FIXTURE / "manifest.toml").read_text())
+    # 1278:US4.2: the fixture names the release; git holds the wheel's bytes, so no checksum copy sits beside it.
+    assert "sha256" not in manifest
+    wheel = RUNTIME_VERIFIER_FIXTURE / manifest["wheel"]
+    release = directory / "released-verifier"
+    with zipfile.ZipFile(wheel) as archive:
+        archive.extractall(release)
+    run = (
+        "import sys; sys.path.insert(0, sys.argv.pop(1)); import tc_fitness.runtime_contract as verifier; "
+        "assert verifier.__file__.startswith(sys.path[0]), verifier.__file__; sys.exit(verifier.main(sys.argv[1:]))"
+    )
+    return (sys.executable, "-I", "-c", run, str(release))
 
 
 def test_arbitrary_hashed_files_cannot_satisfy_protected_admission(tmp_path):
@@ -310,8 +332,49 @@ def test_protected_provenance_protocol_requires_authorised_terminal_run(defect):
         validate_provenance(run, selection, policy)
 
 
+def pinned_semgrep(scratch):
+    """The Semgrep the gate provisions from scanner-versions.json, and only that release (PLA-812).
+
+    Bootstrap installs it under the scanner cache, whose bin directory leads PATH; a test resolves it there and
+    fetches nothing. A mise shim is not it: the shim resolves a version from the working directory's
+    `.tool-versions`, which a copied export does not have.
+    """
+    catalogue = json.loads((ROOT / "actions/python-gate-body/scanner-versions.json").read_text())
+    version = catalogue["semgrep"]["version"]
+    found = shutil.which("semgrep")
+    fix = "fix: run `make bootstrap` (it provisions the pinned Semgrep under .scanners/bin, which the gate puts on PATH)"
+    assert found, f"no Semgrep on PATH; {fix}"
+    resolved = Path(found).resolve()
+    assert "shims" not in resolved.parts, f"{found} is a shim, not the provisioned Semgrep; {fix}"
+    # Semgrep leaves a semgrep-mcp directory in its temporary directory: `scratch` is one the test owns.
+    reported = subprocess.run(
+        [found, "--version"],
+        env={**os.environ, "TMPDIR": str(scratch)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=600,
+    )
+    assert reported.stdout.strip() == version, (
+        f"{found} reports {reported.stdout.strip()!r}, not the pinned {version}; {fix}; "
+        f"stderr: {reported.stderr.strip()}"
+    )
+    return found
+
+
+def test_the_scanned_semgrep_is_the_one_the_hosted_scan_installs():  # 812:US2.1
+    """The test qualifies the Semgrep the hosted security scan runs: one pin, read from both places."""
+    catalogue = json.loads((ROOT / "actions/python-gate-body/scanner-versions.json").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security-scan.yml").read_text())
+    inputs = workflow[True]["workflow_call"]["inputs"]
+    assert inputs["semgrep-version"]["default"] == catalogue["semgrep"]["version"], (
+        "fix: move semgrep-version in security-scan.yml and semgrep in scanner-versions.json together, then run "
+        "generate-semgrep-constraints.sh"
+    )
+
+
 @pytest.mark.parametrize("finding", [False, True])
-def test_semgrep_scans_actual_fixture_source(tmp_path, finding):
+def test_semgrep_scans_actual_fixture_source(tmp_path, finding):  # 812:US1.1
     scratch = tmp_path / ".semgrep-tmp"
     scratch.mkdir()
     path = tmp_path / "assurance/fixtures/python/project/src/control.py"
@@ -319,10 +382,7 @@ def test_semgrep_scans_actual_fixture_source(tmp_path, finding):
     path.write_text("eval('1 + 1')\n" if finding else "answer = 1 + 1\n")
     result = subprocess.run(
         [
-            "uvx",
-            "--from",
-            "semgrep==1.168.0",
-            "semgrep",
+            pinned_semgrep(scratch),
             "scan",
             "--config",
             str(ROOT / "assurance/fixtures/hosted/semgrep.yaml"),
@@ -330,6 +390,7 @@ def test_semgrep_scans_actual_fixture_source(tmp_path, finding):
             "--error",
             "--metrics",
             "off",
+            "--disable-version-check",
             "--jobs",
             "1",
             "--no-git-ignore",
@@ -343,38 +404,14 @@ def test_semgrep_scans_actual_fixture_source(tmp_path, finding):
         check=False,
         timeout=600,
     )
-    data = json.loads(result.stdout)
-    assert "assurance/fixtures/python/project/src/control.py" in data["paths"]["scanned"]
-    assert result.returncode == int(finding), result.stderr
-    assert bool(data["results"]) is finding
-
-
-def test_native_mutation_requires_real_terminal_result(tmp_path):
-    module = hosted_module()
-    path = tmp_path / "mutation.json"
-    with pytest.raises((ValueError, OSError)):
-        module.validate_mutation(path)
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "assurance/adapter_probe.py"),
-            "mutation",
-            "--output",
-            str(path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    module.validate_mutation(path)
-    # Actual failing subprocess status must not be hidden by a successful wrapper.
-    failed = subprocess.run([sys.executable, "-c", "raise SystemExit(2)"], check=False)
-    data = json.loads(path.read_text())
-    data.update(status="fail", original_exit=failed.returncode, killed=0)
-    path.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="mutation"):
-        module.validate_mutation(path)
+    output = f"semgrep exited {result.returncode}; stdout: {result.stdout[-3000:]}; stderr: {result.stderr[-3000:]}"
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        pytest.fail(f"semgrep wrote no JSON report; {output}")
+    assert "assurance/fixtures/python/project/src/control.py" in data["paths"]["scanned"], output
+    assert result.returncode == int(finding), output
+    assert bool(data["results"]) is finding, output
 
 
 @pytest.mark.parametrize("defect", [None, "missing", "duplicate", "malformed"])
@@ -386,15 +423,15 @@ def test_native_artifact_requires_one_real_result_member(tmp_path, defect):
     else:
         with zipfile.ZipFile(archive, "w") as stream:
             if defect != "missing":
-                stream.writestr("mutation.json", b'{"status":"pass"}')
+                stream.writestr("result.json", b'{"status":"pass"}')
             if defect == "duplicate":
                 with pytest.warns(UserWarning, match="Duplicate"):
-                    stream.writestr("mutation.json", b'{"status":"fail"}')
+                    stream.writestr("result.json", b'{"status":"fail"}')
     if defect:
         with pytest.raises(ValueError, match="native artifact"):
-            module.archive_member(archive, "mutation.json")
+            module.archive_member(archive, "result.json")
     else:
-        assert module.archive_member(archive, "mutation.json") == b'{"status":"pass"}'
+        assert module.archive_member(archive, "result.json") == b'{"status":"pass"}'
 
 
 def test_raw_job_log_transport_accepts_ansi_and_retains_http_failure(tmp_path):
@@ -484,7 +521,7 @@ def test_raw_job_log_transport_recovers_from_transient_github_egress_failure(tmp
         "self-authorised",
     ],
 )
-def test_canonical_runtime_verifier_checks_real_protocol_receipt(tmp_path, defect):
+def test_canonical_runtime_verifier_checks_real_protocol_receipt(tmp_path, defect):  # 806:US1.1
     hosted_module()  # establishes the repository-owned module import path
     from protected_evidence import verify_runtime
 
@@ -576,11 +613,77 @@ def test_canonical_runtime_verifier_checks_real_protocol_receipt(tmp_path, defec
     path = tmp_path / "runtime.json"
     path.write_text("arbitrary claimed success" if defect == "arbitrary" else json.dumps(evidence))
     if defect:
-        with pytest.raises(ValueError, match="canonical protected runtime"):
-            verify_runtime(tmp_path, path, policy, "a" * 40)
+        # The verifier ran and rejected the receipt: a verifier that cannot run fails differently.
+        with pytest.raises(ValueError, match=r'canonical protected runtime[^\n]*"valid": false'):
+            verify_runtime(tmp_path, path, policy, "a" * 40, verifier=released_runtime_verifier(tmp_path))
     else:
-        verify_runtime(tmp_path, path, policy, "a" * 40)
+        verify_runtime(tmp_path, path, policy, "a" * 40, verifier=released_runtime_verifier(tmp_path))
         assert json.loads((tmp_path / "canonical-verification.json").read_text()) == {
             "valid": True,
             "findings": [],
         }
+
+
+def test_release_verification_runs_the_pinned_released_verifier():  # 806:US3.1
+    """Release admission runs the pinned released verifier, and the tests run that same release offline."""
+    hosted_module()  # establishes the repository-owned module import path
+    import inspect
+
+    import protected_evidence
+
+    assert protected_evidence.RUNTIME_VERIFIER_COMMAND == (
+        "uvx",
+        "--from",
+        protected_evidence.RUNTIME_VERIFIER,
+        "tc-fitness-runtime-contract",
+    )
+    default = inspect.signature(protected_evidence.verify_runtime).parameters["verifier"].default
+    assert default == protected_evidence.RUNTIME_VERIFIER_COMMAND
+    # Moving the pin without vendoring the new release fails here, not in a network fetch.
+    manifest = tomllib.loads((RUNTIME_VERIFIER_FIXTURE / "manifest.toml").read_text())
+    assert manifest["source"] == protected_evidence.RUNTIME_VERIFIER
+
+
+@pytest.mark.parametrize(
+    ("written", "verdict"),
+    [
+        (None, "verdict null"),
+        ("{", 'verdict "unreadable: '),
+        ('{"valid": true, "valid": true}', 'verdict "unreadable: duplicate JSON key: valid"'),
+    ],
+)
+def test_a_verifier_failure_reports_the_verifier_output(tmp_path, written, verdict):  # 806:US2.1
+    """A verifier that fails says why: its exit code, verdict, stdout and stderr reach the error (PLA-806)."""
+    hosted_module()  # establishes the repository-owned module import path
+    from protected_evidence import verify_runtime
+
+    policy = {
+        "contract": str(tmp_path / "contract.json"),
+        "environment": "prod",
+        "target": "fixture",
+        "image_digest": "sha256:" + "b" * 64,
+        "host_id": "fixture-host",
+        "runtime_user": "fixture-user",
+        "deployment_id": "123",
+        "configuration_identity": "sha256:" + "c" * 64,
+        "run_id": 42,
+        "attempt_id": 1,
+        "required_checks": ["read-only-status"],
+        "max_age_seconds": 300,
+    }
+    write = (
+        "" if written is None else f"open(sys.argv[sys.argv.index('--output') + 1], 'w').write({written!r}); "
+    )
+    failing = (
+        sys.executable,
+        "-c",
+        "import sys; "
+        + write
+        + "print('verifier said this'); sys.stderr.write('cannot build verifier'); sys.exit(3)",
+    )
+    with pytest.raises(ValueError) as raised:
+        verify_runtime(tmp_path, tmp_path / "runtime.json", policy, "a" * 40, verifier=failing)
+    message = str(raised.value)
+    assert "canonical protected runtime verification failed (exit 3; " + verdict in message
+    assert "stdout: verifier said this" in message
+    assert "stderr: cannot build verifier" in message

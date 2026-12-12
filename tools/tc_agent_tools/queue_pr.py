@@ -41,8 +41,9 @@ from tc_agent_tools.agent_token import (
 )
 
 # The repositories this operation may queue into; anything else is refused by the parser.
-# The queue-enabled product repositories (ADR-0003): kairix adopts the queue; so do the two platform repos.
-REPOSITORIES = ("three-cubes/agent-platform", "three-cubes/tc-agent-zone", "three-cubes/kairix")
+# The queue-enabled repositories that still take merges (ADR-0003): agent-platform and kairix. tc-agent-zone left the
+# list when it was archived read-only (PLA-1493, PLA-669).
+REPOSITORIES = ("three-cubes/agent-platform", "three-cubes/kairix")
 REPOSITORY = REPOSITORIES[0]
 
 GraphQL = Callable[[str, dict[str, object], str, str], dict]
@@ -169,6 +170,24 @@ def _graphql(query: str, variables: dict[str, object], token: str, api: str) -> 
         return json.load(r)
 
 
+def ownership_refusal(repo: str, number: int, pr: dict, default_branch: str | None) -> str | None:
+    """Why a lane does not own `repo`#`number`, or None when it does: an allowlisted repository, the default branch as
+    the base (only it carries the merge-queue ruleset; auto-merge into any other branch would be a direct merge), and
+    an agent App as the author (a human-authored pull request stays with its author). It fails closed: an author or a
+    default branch the record lacks is not a lane's. queue-pr refuses on it, and pr-state prints no write without it
+    (assurance/checks/pr_state.py), so the two never decide ownership apart."""
+    if repo not in REPOSITORIES:
+        return f"{repo} is not a repository queue-pr serves ({', '.join(REPOSITORIES)})"
+    if not default_branch or pr.get("baseRefName") != default_branch:
+        return (
+            f"{repo}#{number} targets {pr.get('baseRefName')!r}, not the queue-protected {default_branch!r}"
+        )
+    author = pr.get("author") or {}
+    if author.get("__typename") != "Bot" or author.get("login") not in AGENT_AUTHORS:
+        return f"{repo}#{number} was opened by {author.get('login') or 'an unknown actor'}, not an agent App"
+    return None
+
+
 def queue(
     number: int, head: str, repo: str = REPOSITORY, *, graphql: GraphQL = _graphql, api: str = API
 ) -> None:
@@ -184,19 +203,9 @@ def queue(
         raise QueueRefused(f"{repo}#{number} is {pr['state'].lower()}, not open")
     if pr["headRefOid"] != head:
         raise QueueRefused(f"{repo}#{number} is at {pr['headRefOid'][:8]}, not the reviewed {head[:8]}")
-    # Only the default branch carries the merge-queue ruleset; auto-merge into any other
-    # branch would be a direct merge, so the operation is refused there.
-    queued_branch = (repository.get("defaultBranchRef") or {}).get("name")
-    if not queued_branch or pr.get("baseRefName") != queued_branch:
-        raise QueueRefused(
-            f"{repo}#{number} targets {pr.get('baseRefName')!r}, not the queue-protected {queued_branch!r}"
-        )
-    # Only an agent App's pull request is enrolled; a human-authored one stays with its author.
-    author = pr.get("author") or {}
-    if author.get("__typename") != "Bot" or author.get("login") not in AGENT_AUTHORS:
-        raise QueueRefused(
-            f"{repo}#{number} was opened by {author.get('login') or 'an unknown actor'}, not an agent App"
-        )
+    refusal = ownership_refusal(repo, number, pr, (repository.get("defaultBranchRef") or {}).get("name"))
+    if refusal is not None:
+        raise QueueRefused(refusal)
     # A pull request whose checks have passed goes straight into the queue; one still
     # waiting on checks is armed to enter it when they pass. Both are bound to `head`.
     document = _ENQUEUE if pr.get("mergeStateStatus") == "CLEAN" else _ARM

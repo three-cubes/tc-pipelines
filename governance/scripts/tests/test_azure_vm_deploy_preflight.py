@@ -65,6 +65,8 @@ def test_checkout_runs_only_when_snapshot_implementation_runs() -> None:
         "Validate deployment policy and protected input",
         "WIF Azure login",
         "Parse targets",
+        "Install run-command helpers",
+        "Pull images before preflight",
         "Remote preflight",
         "Verify host snapshots are forbidden",
         "Apply on each target + smoke",
@@ -77,6 +79,8 @@ def test_checkout_runs_only_when_snapshot_implementation_runs() -> None:
         "Validate deployment policy and protected input",
         "WIF Azure login",
         "Parse targets",
+        "Install run-command helpers",
+        "Pull images before preflight",
         "Remote preflight",
         "Apply on each target + smoke",
     ):
@@ -85,7 +89,7 @@ def test_checkout_runs_only_when_snapshot_implementation_runs() -> None:
 
     cleanup = _step("Ensure managed apply commands are deleted")
     assert "always()" in cleanup["if"]
-    assert "steps.apply.outputs.managed-command-manifest" in cleanup["if"]
+    assert "steps.pull.outputs.managed-command-manifest" in cleanup["if"]
     assert "always()" in _step("Failure cleanup")["if"]
 
     outputs = _workflow()["jobs"]["deploy"]["outputs"]

@@ -13,6 +13,8 @@ dependencies = ["pyjwt[crypto]>=2,<3"]  # [crypto] -> cryptography, required for
 agent-token = "tc_agent_tools.agent_token:main"  # pragma: allowlist secret (a command name)
 # `queue-pr` -> enrol one agent-platform pull request in the merge queue, as the App.
 queue-pr = "tc_agent_tools.queue_pr:main"
+# `app-check` -> prove an App ID and key are the named App's and it is installed on the repository (PLA-1611).
+app-check = "tc_agent_tools.app_check:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -22,9 +24,14 @@ build-backend = "hatchling.build"
 packages = ["tc_agent_tools"]
 
 [tool.tc_sdlc]
+# Its tests start programs whose reads the audit cannot see (PLA-1866): every run executes them.
+test_replay = false
 # Files outside this project that its tests execute or read; the inferred Nx test
 # target hashes them, so a change to either marks tc-agent-tools affected.
 test_inputs = [
   "{workspaceRoot}/execution/operations/scripts/bootstrap-host.sh",
   "{workspaceRoot}/Makefile",
+  "{workspaceRoot}/execution/pipelines/privileged.mk",
+  # The replaced-unit docs scan reads every Markdown file under execution/ (test_replaced_unit_docs.py, PLA-2250).
+  "{workspaceRoot}/execution/**/*.md",
 ]

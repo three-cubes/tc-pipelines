@@ -33,8 +33,7 @@ The org's paved-road decisions were made real in code and prose before they were
 numbered ADRs. Roughly twenty org-wide, cross-cutting decisions are **embedded** across
 `governance/STANDARDS.md`, `governance/gate-hardening.md`, `governance/AUTONOMOUS-DELIVERY-STANDARD.md`,
 `governance/standards/ai-sdlc-product-architecture.md`, the `governance/`
-templates (rulesets, CODEOWNERS, dependabot, renovate), and `docs/IMPLEMENTATION.md`
-/ `docs/COST-OPTIMIZATION.md`. They already carry short, stable,
+templates (rulesets, CODEOWNERS, dependabot, renovate), and `docs/IMPLEMENTATION.md`. They already carry short, stable,
 **prefixed handles** in that prose — `STD-MERGE`, `STD-IDENTITY`, `RULESET-D1`, `CODEOWNERS-D1`,
 `GATE-HARDEN`, `DEP-D1`, `QG-CONVERGE`, `SONAR-HANDOFF`, `MUT-RATCHET`, `REPO-MERGE`, `WIF-D1..D5`,
 `VERS-D1`, `COST-D1/2` — not `ADR-###` numbers.
@@ -93,6 +92,11 @@ We need a cross-repo index and a collision fix **without** a global renumber.
    `STD-MERGE`) is done with an amendment/superseded-by banner on the product ADR, never by moving it
    out of its home repo.
 
+6. **A status is one word of one list, and the index is generated (PLA-2339).** An ADR's status is Proposed, Accepted,
+   Superseded, Withdrawn or Rejected, in its front matter `status:` or its `Status:` line, with any date after the word.
+   `assurance/checks/adr_index.py` renders `README.md` from the files; the `structure` step fails a stale index and any
+   other status word, with a `fix:` and a `next:` line.
+
 ## The org-level register (canonical here)
 
 Home repo for every row below is **tc-pipelines**. Each is a decision already in force; this table
@@ -107,7 +111,7 @@ authoritative text — read the source.
 | `CODEOWNERS-D1` | Two-tier review routing: only the control plane (the gate's own definition) is owned — **no `* @OWNER`** — so work merges autonomously while gate-defining changes need a human. agent-platform's held set is defined by ADR-0047. | `governance/CODEOWNERS`; `governance/README.md`; ADR-0047 (agent-platform) |
 | `GATE-HARDEN` | Before a repo flips to 0-review its gate must clear the Gate-Hardening bar — a hard bar on new/changed code + monotonic ratchet on legacy debt, determinism non-negotiable. **Harden then flip, never flip first.** | `governance/gate-hardening.md` |
 | `QG-CONVERGE` | The reusable Python gate shrinks to `checkout → setup-uv-cached → uv run tc-fitness run`; every step lives in each repo's `[tool.tc_fitness]`, so `make check == CI` by construction. | `.github/workflows/python-quality-gate.yml`; `STANDARDS.md` §2–3; `CHANGELOG.md` |
-| `MUT-RATCHET` | Mutation is diff-scoped and ratcheted: an escaped mutant on a changed line fails; the survivors baseline only ratchets down; Mutation is **not currently a required status check** (deferred until the workflow is wired). | `governance/gate-hardening.md`; `.github/workflows/mutation-gate.yml` |
+| `MUT-RATCHET` | Mutation is diff-scoped and ratcheted: an escaped mutant on a changed line fails; the survivors baseline only ratchets down; Mutation is **not currently a required status check** (deferred: the shared `mutation-gate.yml` reusable was retired with no caller, PLA-971, so no mutation workflow is wired until one is built). | `governance/gate-hardening.md` |
 | `DEP-D1` | Dependency policy: 3-day-cooldown, grouped updates, and the tc-fitness engine version pinned with no silent drift. **Amended 2026-10-14 (PLA-573): Renovate is the single updater; amended 2026-10-16: agent-platform drops the cooldown** (see "Amendments" below); the original Dependabot half (pip + npm + github-actions, security-toggle-off) is superseded for agent-platform. | agent-platform's `renovate.json`; superseded: `governance/dependabot.yml` |
 | `REPO-MERGE` | Two CORE paved-road repos — tc-pipelines (reusable CI + governance templates) and tc-fitness (the gate engine); consumers pin `@v1` / engine `@vX` + lockfile SHA; **promote prior work up into CORE, never fork-and-inline.** | `AUTONOMOUS-DELIVERY-STANDARD.md` (paved road); `STANDARDS.md` §3 |
 | `VERS-D1` | Semantic major pinning for reusables: `@vN` majors, breaking input/output changes cut a new major, **no `latest` tag** (undeclared moving targets break trust). | `docs/IMPLEMENTATION.md` (current compatibility versioning policy); `README.md` |
@@ -116,8 +120,8 @@ authoritative text — read the source.
 | `WIF-D3` | Federated subjects bind the approved repository ref or protected environment. | `governance/agent-sdlc-access-and-hitl.md` |
 | `WIF-D4` | Bicep provisions identity, federated credential and RBAC state idempotently. | `infra/bicep/`; `governance/standards/deployment-verification.md` |
 | `WIF-D5` | tc-pipelines publishes public, secret-free SDLC artefacts for consumption across repositories. | `governance/standards/ai-sdlc-product-architecture.md`; `README.md` |
-| `COST-D1` | Every deploy-snapshotting consumer runs the reusable snapshot-prune action with a **48-hour** recovery window, including one legacy migration run after adoption. | `docs/COST-OPTIMIZATION.md` |
-| `COST-D2` | Right-size / stop-when-idle always-on VMs and prefer ephemeral PR envs or smoke-on-prod over a permanently-paid staging tier. | `docs/COST-OPTIMIZATION.md` |
+| `COST-D1` | Every deploy-snapshotting consumer runs the reusable snapshot-prune action with a **48-hour** recovery window, including one legacy migration run after adoption. | `.github/workflows/prune-snapshots.yml` |
+| `COST-D2` | Right-size / stop-when-idle always-on VMs and prefer ephemeral PR envs or smoke-on-prod over a permanently-paid staging tier. | [ADR-0056](ADR-0056-cost-is-a-design-requirement.md) |
 
 ## Accepted target decisions under implementation
 
@@ -154,8 +158,17 @@ dependency is pinned exactly there (`assurance/checks/tests/test_gate_critical_p
 (PLA-674): that hold is released.** The required jobs install the gate's tooling from the base, so a pull request's
 lockfile or manifest cannot change what judges it ([ADR-0047](ADR-0047-codeowners-hold-the-control-plane-only.md)
 amendment 4); the exact pins stay. Dependabot version updates are off
-(`.github/dependabot.yml` is removed); Dependabot security alerts stay on as a signal only: Renovate opens the fix for a manifest dependency,
-and the steward opens it for a lock-only (transitive) one, which Renovate's extractor does not see.
+(`.github/dependabot.yml` is removed); Dependabot security alerts stay on as a signal only: Renovate opens the fix for a manifest dependency.
+**Amended 2026-10-25 (PLA-959): lock-only (transitive) dependencies move from the steward to
+Renovate's lock file maintenance**, which refreshes `uv.lock` and `pnpm-lock.yaml`; Renovate's vulnerability-alert pull
+requests are grouped as `security fixes` and labelled `security`. **Amended 2026-11-29 (PLA-1842): lock file maintenance
+runs weekly**, on every Monday run, so a lock-only fix reaches a pull request within the watchdog's 7 days: Renovate's
+vulnerability alerts open nothing for a package only a lock holds, and the monthly schedule left 16 alerts overdue. The
+concurrent limit applies to it, so it is created before ordinary updates (`prPriority`), and when every slot is held the
+watchdog reports the overdue alert. The
+Nightly watchdog fails when a Dependabot alert that has a published fix stays open longer than 7 days and alerts PLA-421
+once for each distinct set of overdue alerts, so a dead updater, a blocking version cap or a stuck pull request is
+seen; the steward fixes what it reports.
 Nothing automerges: the dependency steward
 (`execution/operations/runbooks/dependency-steward.md`) takes each pull request through review
 and the merge queue.

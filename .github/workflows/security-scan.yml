@@ -1,4 +1,4 @@
-name: security-scan
+name: "Reusable — security-scan"
 
 # Reusable (workflow_call) security scan for three-cubes repos — three
 # independently-toggleable legs, adoptable WITHOUT drowning a consumer in
@@ -30,8 +30,7 @@ name: security-scan
 #
 # The allowlist/baseline convention (path-pattern allowlist for
 # fixtures/lockfiles, committed baseline of accepted findings) ships as
-# governance/.gitleaks.toml + governance/gitleaks-baseline.template.json — see
-# governance/security-scan.md.
+# governance/.gitleaks.toml + governance/gitleaks-baseline.template.json.
 #
 # Part of the Autonomous Delivery Platform roadmap (SGO-186) /
 # three-cubes/kairix#499 Phase 4 (org CI consolidation).
@@ -214,7 +213,7 @@ jobs:
           ${{ always() && inputs.sarif-upload
           && hashFiles('gitleaks.sarif') != ''
           && (inputs.assume-public || github.event.repository.private == false) }}
-        uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: gitleaks.sarif
           category: gitleaks
@@ -274,7 +273,7 @@ jobs:
           ${{ always() && inputs.sarif-upload
           && hashFiles('semgrep.sarif') != ''
           && (inputs.assume-public || github.event.repository.private == false) }}
-        uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: semgrep.sarif
           category: semgrep
@@ -303,14 +302,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: ${{ matrix.language }}
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
 
       - name: Analyze
-        uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           category: "/language:${{ matrix.language }}"

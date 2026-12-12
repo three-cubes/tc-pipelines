@@ -21,7 +21,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PLATFORM_ROOT = REPO_ROOT if (REPO_ROOT / ".github" / "workflows").is_dir() else REPO_ROOT.parents[1]
 WORKFLOWS = PLATFORM_ROOT / ".github" / "workflows"
 GATE = WORKFLOWS / "python-quality-gate.yml"
-REFRESH = WORKFLOWS / "pytest-durations-refresh.yml"
 BODY = REPO_ROOT / "actions" / "python-gate-body" / "action.yml"
 
 
@@ -35,8 +34,7 @@ def _workflow_inputs(document: dict) -> dict:
 
 
 def test_arbitrary_normalization_is_not_a_public_entrypoint() -> None:
-    for path in (GATE, REFRESH):
-        assert "pre-evaluation-normalize" not in _workflow_inputs(_load(path))
+    assert "pre-evaluation-normalize" not in _workflow_inputs(_load(GATE))
     assert "pre-evaluation-normalize" not in _load(BODY)["inputs"]
 
 
@@ -119,11 +117,3 @@ def test_quality_lanes_consume_prepared_bytes_without_repeating_normalization() 
     assert len(lanes) == 3
     assert all("pre-evaluation-normalize" not in lane for lane in lanes)
     assert all("candidate-head-sha" in lane for lane in lanes)
-
-    refresh = _load(REFRESH)
-    step = next(
-        step
-        for step in refresh["jobs"]["refresh"]["steps"]
-        if "python-gate-body" in str(step.get("uses", ""))
-    )
-    assert "pre-evaluation-normalize" not in step["with"]

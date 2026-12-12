@@ -64,7 +64,7 @@ jobs:
       contents: read
     steps:
       - name: Check out the repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           # The pinned-ref guards read each `uses:` SHA out of history to compare
           # the contract that ref actually loads against the local file. A shallow
@@ -74,6 +74,12 @@ jobs:
         uses: ./actions/setup-uv-cached
         with:
           sync-args: "--locked --group dev"
+      - name: Provision the pinned Semgrep
+        # The hosted-scan test runs the Semgrep scanner-versions.json pins from the scanner cache, never a
+        # fetch at test time (PLA-812); the provisioner adds its bin directory to PATH.
+        env:
+          INSTALL_SEMGREP_SCANNER: "true"
+        run: TC_SCANNER_PATH_FILE="$GITHUB_PATH" uv run --no-sync python actions/python-gate-body/provision_scanners.py
       - name: Run the contract tests
         # The mirror's tests are the exported governance/ and tools/ suites,
         # selected by this repository's own pytest settings.
@@ -97,9 +103,14 @@ jobs:
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           REPOSITORY: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+          CREATOR: ${{ github.event.pull_request.user.login }}
         run: |
-          if [[ "$HEAD_REPOSITORY" != "$REPOSITORY" || "$HEAD_REF" != "release/agent-platform-export" ]]; then
-            echo "::error::this repository is the read-only mirror of agent-platform; only its export pull request (release/agent-platform-export) is admitted. fix: make the change in three-cubes/agent-platform under execution/pipelines/"
+          # Maintainers may create and update the export branch, so the actor and the pull request's
+          # creator must both be the export App.
+          if [[ "$HEAD_REPOSITORY" != "$REPOSITORY" || "$HEAD_REF" != "release/agent-platform-export" \
+                || "$ACTOR" != "three-cubes-export[bot]" || "$CREATOR" != "three-cubes-export[bot]" ]]; then
+            echo "::error::this repository is the read-only mirror of agent-platform; only the export App's pull request (release/agent-platform-export) is admitted. fix: make the change in three-cubes/agent-platform under execution/pipelines/"
             exit 1
           fi
 
@@ -139,7 +150,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
       - name: Install uv
@@ -154,7 +165,7 @@ jobs:
         run: |
           set -euo pipefail
           module="tc_fitness.core_checks.no_llm_attribution"
-          from="git+https://github.com/three-cubes/tc-fitness@a192008ce391faaa7ce4c207bb784d5b450f81ed"
+          from="git+https://github.com/three-cubes/tc-fitness@c9a55d2ac4dbea6a3317c50168c26bf9cca629a3"
           workdir="$(mktemp -d)"
           trap 'rm -rf "$workdir"' EXIT
           rc=0

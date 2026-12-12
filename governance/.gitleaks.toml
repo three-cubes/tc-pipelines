@@ -13,7 +13,9 @@
 # fixtures/lockfiles) into the CI-reusable convention. Keep entries NARROW:
 # prefer allowlisting a known-safe file CLASS over a broad directory, and put
 # individual accepted findings in the committed baseline
-# (.gitleaks-baseline.json), not here. See governance/security-scan.md.
+# (.gitleaks-baseline.json), not here. A finding in the baseline no longer blocks; a new secret still does. Copy the empty
+# governance/gitleaks-baseline.template.json to .gitleaks-baseline.json, and regenerate it with
+# `gitleaks detect --report-path .gitleaks-baseline.json` after triage.
 
 title = "three-cubes gitleaks config"
 

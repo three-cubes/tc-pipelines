@@ -1,0 +1,42 @@
+# Held paths whose change merges on the smoke tier (PLA-2386, specs/2386-narrow-full-tier). Each is on
+# control-plane.paths, so its change still needs a spec and the reviewer's verdict on its exact head. Each runs only under
+# a deploy, an operation or a report job's credential: no gate workflow, gate.sh entry or fragment step reaches it, directly or
+# through an import, so its change cannot alter what a required check decides, and a test names it.
+# One pattern per line, in CODEOWNERS (gitignore) syntax. assurance/checks/tests/test_smoke_held_paths.py holds these claims;
+# adding a line is a control-plane change, and a path the gate reaches fails that test.
+/execution/operations/vm-ops/vm_ops.py
+/execution/operations/vm-ops/folder_audit.py
+/execution/operations/host/tc_host.py
+/execution/operations/report/issue_report.py
+/execution/operations/report/incident.py
+/execution/operations/report/host_heartbeat.py
+/execution/operations/scripts/prune_branches.py
+/execution/operations/scripts/queue_order.py
+/execution/release/deploy/runtime_deploy.py
+/execution/release/deploy/redeploy.py
+/execution/release/deploy/host_step.py
+/execution/release/deploy/release_baseline.py
+/execution/release/deploy/release_deploy.py
+/execution/release/deploy/release_history.py
+/execution/release/deploy/release_select.py
+/execution/release/deploy/release_settle.py
+/execution/release/deploy/release_wait.py
+/execution/release/slack-apps/ci.py
+/execution/release/slack-apps/slack_apps/__init__.py
+/execution/release/slack-apps/slack_apps/__main__.py
+/execution/release/slack-apps/slack_apps/cli.py
+/execution/release/slack-apps/slack_apps/decommission.py
+/execution/release/slack-apps/slack_apps/env.py
+/execution/release/slack-apps/slack_apps/gates.py
+/execution/release/slack-apps/slack_apps/generator.py
+/execution/release/slack-apps/slack_apps/host.py
+/execution/release/slack-apps/slack_apps/install.py
+/execution/release/slack-apps/slack_apps/manifest.py
+/execution/release/slack-apps/slack_apps/owner_setup.py
+/execution/release/slack-apps/slack_apps/record.py
+/execution/release/slack-apps/slack_apps/refs.py
+/execution/release/slack-apps/slack_apps/removal.py
+/execution/release/slack-apps/slack_apps/slack.py
+/execution/release/slack-apps/slack_apps/socket_mode.py
+/execution/release/slack-apps/slack_apps/tools.py
+/execution/release/slack-apps/slack_apps/vault.py

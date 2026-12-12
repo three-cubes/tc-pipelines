@@ -710,6 +710,11 @@ def parser() -> argparse.ArgumentParser:
     fetch_parser.add_argument("--remote-url", required=True)
     fetch_parser.add_argument("--head-sha", required=True)
     fetch_parser.set_defaults(handler=fetch)
+    # `--help` lists every subcommand's usage, so one call shows every flag (script-help-smoke).
+    main_parser.epilog = "subcommands:\n" + "".join(
+        f"  {command.format_usage()}" for command in subparsers.choices.values()
+    )
+    main_parser.formatter_class = argparse.RawDescriptionHelpFormatter
     return main_parser
 
 

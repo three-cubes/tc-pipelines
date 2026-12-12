@@ -73,13 +73,12 @@ plus accumulated operational memory.
 
 **Rule:** When source-of-truth and runtime artefact diverge, record the divergence — do not hide it.
 
-**Why:** Generated artefacts that get silently hand-edited become drift bombs: the next regeneration either overwrites the fix or papers over a bug the upstream fix would have resolved. A patch manifest names every intentional hand-edit, and `// PATCH(upstream issue#)` comments index them in the artefact source. Re-generation never silently overwrites a patched line; it either preserves the patch (with a checksum match) or fails loud.
+**Why:** Generated artefacts that get silently hand-edited become drift bombs: the next regeneration either overwrites the fix or papers over a bug the upstream fix would have resolved. The regenerate-and-compare check (Principle 7) makes a silent hand edit impossible to merge: it is a difference, and a difference fails the gate.
 
 **How to apply:**
-- A hand-edit to a generated file requires both a `// PATCH(<issue>)` marker and an entry in the patch manifest for that artefact.
-- A regenerator that finds an unrecorded divergence must fail, not overwrite.
-- "I'll fix the generator later" without recording the patch is a violation.
-- Patches are temporary by definition; each one should link to the upstream issue that will retire it.
+- Fix the generator or its inputs, never the output. A hand edit to a generated file fails the generator's `--check`.
+- A generator that applies recorded patches on top of its output keeps them in a patch manifest beside the output, each with a `// PATCH(<issue>)` marker in the artefact and the issue that will retire it, and its `--check` applies them before it compares.
+- "I'll fix the generator later" without such a patch is a violation.
 
 ## 6. No Assumed Absolute Paths
 
@@ -93,17 +92,18 @@ plus accumulated operational memory.
 - New artefact types get a manifest entry first; consumers read the manifest.
 - Tests run from any cwd and any user.
 
-## 7. Every Artefact Carries Its Own Provenance
+## 7. A Generated File Is Proved by Regenerating It
 
-**Rule:** A snapshot without provenance is drift — every generated artefact carries its own `.<name>.json` manifest with source checksum, generator version, run id, and timestamp.
+**Rule:** A generated file is proved by regenerating it from its committed inputs and comparing; any difference fails the gate.
 
-**Why:** Without provenance, a regeneration cannot tell "this is unchanged" from "this matches by coincidence", and a code review cannot tell "this hand-edit was deliberate" from "this is stale output". Each artefact has a sibling provenance record; patches (Principle 5) are tracked separately so the provenance record reflects only the generator's intent. A re-generation that doesn't match expected provenance fails loud rather than overwriting.
+**Why:** Regeneration answers both questions a provenance record was meant to answer. A stale output and a hand edit each differ from a fresh render, and the comparison names the file and the lines. A checksum, generator version or run record kept beside the file proves nothing the comparison does not. It changes whenever the generator's own source changes, so every refactor and every pair of concurrent pull requests conflicts on it.
 
 **How to apply:**
-- A new generator ships with its provenance schema before its first artefact is committed.
-- CI verifies provenance on every PR that touches a generated path.
-- A "regenerate" command compares provenance, applies recorded patches, and refuses to proceed on mismatch without an explicit `--force` flag (which itself logs the override).
-- An artefact missing its provenance file is treated as untrusted on next regeneration.
+- Every generator has a `--check` that renders from the committed inputs, writes nothing, and exits 1 on any difference, naming the file and the command that regenerates it. The gate runs it.
+- A generator writes only its outputs. No file records a checksum, generator version, run id or timestamp of another committed file.
+- A committed hash stays only where it treats a risk regeneration cannot: bytes from outside the repository (lockfiles, action and image pins, vendored assets), a copy that runs outside the repository, or a measurement the gate cannot re-run.
+- A release artefact published outside the repository records the commit that built it.
+- A deliberate hand edit is recorded only where Principle 5 needs it.
 
 ## Applying This Ethos
 

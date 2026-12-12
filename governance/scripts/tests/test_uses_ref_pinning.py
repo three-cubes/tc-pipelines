@@ -3,8 +3,7 @@
 A git tag is writable. Moving one redefines the code inside every workflow
 already released against it, with no commit here and no line in any consumer's
 diff. The canon splits the rule by who owns the target
-(`governance/standards/improving-fitness-gates.md`, `governance/security-scan.md`,
-`README.md`): every external `uses:` is SHA-pinned to a full commit, including
+(`governance/standards/improving-fitness-gates.md`, `README.md`): every external `uses:` is SHA-pinned to a full commit, including
 this repo's references to its own actions and workflows. Nothing may sit on a
 tag, `@main`, or a branch.
 

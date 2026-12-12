@@ -433,8 +433,9 @@ def _run_streamed(
 ) -> ProcessResult:
     """Run one process group with fixed time/output bounds and streamed output."""
     started = time.monotonic()
-    token = f"tc-{secrets.token_hex(16)}"
-    print(f"::stop-commands::{token}", flush=True)
+    # The workflow-command pause marker: a random nonce, not a credential (GitHub resumes on `::<marker>::`).
+    resume_marker = f"tc-{secrets.token_hex(16)}"
+    print(f"::stop-commands::{resume_marker}", flush=True)
     process: subprocess.Popen[bytes] | None = None
     stdout_bytes = 0
     stderr_bytes = 0
@@ -548,7 +549,7 @@ def _run_streamed(
     finally:
         if process is not None and process.poll() is None:
             _terminate_process_group(process)
-        print(f"::{token}::", flush=True)
+        print(f"::{resume_marker}::", flush=True)
 
 
 def _status_request(request: dict[str, object]) -> tuple[bytes, dict[str, object]]:

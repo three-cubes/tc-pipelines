@@ -1,0 +1,10 @@
+# One merge costs the same fixed minutes whatever its size: a pull request runs the gate, the queue runs it again, and
+# a held-path one runs the full tier twice (PLA-2423). pr-state therefore holds a pull request smaller than
+# `min_changed_lines` (additions plus deletions) as `batch` until the lane has folded its next change into the branch,
+# unless it carries the `urgent_label`. An author in `exempt_authors`, or a branch under
+# one of `exempt_branch_prefixes`, is never held: Renovate opens its pull requests as the agent App, so its branch
+# prefix is the provenance.
+min_changed_lines = 200
+urgent_label = "urgent"
+exempt_authors = ["renovate", "dependabot"]
+exempt_branch_prefixes = ["renovate/", "dependabot/"]

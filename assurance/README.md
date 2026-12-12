@@ -28,11 +28,11 @@ Admission must reject absent required adapter evidence.
 
 | Boundary | Surfaces | Meaning |
 |---|---|---|
-| `safe-hosted` | 13 | Safe to exercise without production credentials. |
-| `protected-live` | 26 | Needs a consumer-authorised non-mutating status receipt at release admission. |
-| `structural-example` | 21 | Callable example wrappers: structural documentation. |
+| `safe-hosted` | 12 | Safe to exercise without production credentials. |
+| `protected-live` | 17 | Needs a consumer-authorised non-mutating status receipt at release admission. |
+| `structural-example` | 10 | Callable example wrappers: structural documentation. |
 | `assurance-harness` | 3 | Internal reusable assurance executors. |
-| Total | 63 | |
+| Total | 42 | |
 
 All remain in the exact structural inventory, so their call contracts cannot silently disappear. These
 classifications describe the case boundary, not a claim that it has executed.
@@ -79,7 +79,7 @@ Hosted collection reads the real GitHub run-attempt jobs and complete job logs,
 requires every named case job and assertion step, and rejects skipped, missing
 or duplicate outcomes. Receipts, raw logs, terminal records, failure diagnostics
 and the selection are uploaded in attempt-specific artifacts, with receipt
-digests in the job summary. Composite consumer outputs and scanner/mutation
+digests in the job summary. Composite consumer outputs and scanner
 artifacts are retained by their actual producer workflows. Local receipts stay
 labelled `local`; the writer refuses to label them GitHub evidence outside the
 matching Actions run and attempt.
@@ -92,12 +92,6 @@ selection against the actual run/attempt's uploaded plan, not an editable local
 claim. Job logs use bounded raw HTTP downloads (16 MiB, 30-second socket timeout),
 retaining original bytes and transport diagnostics alongside sanitised text.
 Cross-host redirects drop authorisation headers.
-
-Mutation assurance additionally downloads its attempt-specific native artifact,
-checks the GitHub artifact digest, requires `mutation.json` with the real passing
-original/killed-mutant result, and binds both ZIP and JSON digests in the receipt.
-Admission downloads it again and compares bytes. A green non-blocking wrapper
-with a missing or failed native result cannot certify the case.
 
 `make assurance-hosted ASSURANCE_HOSTED_ARGS='admit --output /absolute/evidence-directory'`
 consumes retained evidence without repeating evaluations. It reselects the
@@ -185,7 +179,9 @@ XDG cache, outside the checkout. OSV assets are checked
 against the official release hashes pinned in
 `scanner-versions.json`. Checkov uses its own
 locked uv environment; the consumer `.venv` and lock are never modified, and
-the tool lock enforces `asteval>=1.0.9,<1.1` without `ecdsa`.
+the tool lock enforces `asteval>=1.0.9,<1.1`. `ecdsa` is banned from every tool environment except
+Checkov's, and there only as the requirement Checkov's own metadata declares
+([the exception](../../../assurance/governance/standards/scanner-tool-environment-exceptions.md)).
 
 The required local contract tests install both pinned binaries into the owned
 versioned cache, execute each scanner against real compliant and violation

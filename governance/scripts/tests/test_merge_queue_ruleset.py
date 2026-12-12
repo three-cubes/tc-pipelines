@@ -22,6 +22,7 @@ def _merge_queue_rule(payload: dict) -> dict:
 
 
 def test_merge_queue_payload_is_rest_importable_and_fast_path() -> None:
+    """1883:US1.1 the queue builds two entries at once; every other parameter is unchanged."""
     payload = _payload()
     parameters = _merge_queue_rule(payload)["parameters"]
 
@@ -44,9 +45,9 @@ def test_merge_queue_payload_is_rest_importable_and_fast_path() -> None:
         "min_entries_to_merge": 1,
         "max_entries_to_merge": 5,
         "min_entries_to_merge_wait_minutes": 0,
-        "max_entries_to_build": 3,
+        "max_entries_to_build": 2,
         "merge_method": "MERGE",
-        "check_response_timeout_minutes": 45,
+        "check_response_timeout_minutes": 60,
     }, f"the queue parameters left the canonical all-green, merge-commit profile. {FIX_RULESET}"
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -155,9 +156,9 @@ def test_consumer_ruff_config_is_a_fixed_point_without_executing_project_code(
     assert b"result = compute(first_argument," in prepared["formatting.py"]
     settings = subprocess.run(
         [
-            "uvx",
-            "--from",
-            "ruff==0.16.8",
+            # The locked workspace's Ruff reads the settings; the test fetches nothing (PLA-812).
+            sys.executable,
+            "-m",
             "ruff",
             "check",
             "--show-settings",
@@ -315,9 +316,9 @@ def test_requires_python_infers_ruff_target_without_forcing_shared_defaults(
 
     settings = subprocess.run(
         [
-            "uvx",
-            "--from",
-            "ruff==0.16.8",
+            # The locked workspace's Ruff reads the settings; the test fetches nothing (PLA-812).
+            sys.executable,
+            "-m",
             "ruff",
             "check",
             "--show-settings",
@@ -394,9 +395,9 @@ def test_nested_requires_python_keeps_ancestor_ruff_formatting_policy(
     assert expected_call in prepared_source
     settings = subprocess.run(
         [
-            "uvx",
-            "--from",
-            "ruff==0.16.8",
+            # The locked workspace's Ruff reads the settings; the test fetches nothing (PLA-812).
+            sys.executable,
+            "-m",
             "ruff",
             "check",
             "--show-settings",

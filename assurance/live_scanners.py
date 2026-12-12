@@ -18,6 +18,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 try:  # Executable both as ``python assurance/...`` and as a package module.
@@ -51,13 +52,13 @@ CASES = {
     "osv-compliant": {
         "tool": "osv-scanner",
         "expected": "clean",
-        "fixture": "assurance/fixtures/live-scanners/osv/compliant/package-lock.json",
+        "fixture": "assurance/fixtures/live-scanners/osv/compliant/package-lock.fixture.json",
         "finding": None,
     },
     "osv-violation": {
         "tool": "osv-scanner",
         "expected": "finding",
-        "fixture": "assurance/fixtures/live-scanners/osv/violation/package-lock.json",
+        "fixture": "assurance/fixtures/live-scanners/osv/violation/package-lock.fixture.json",
         # lodash 4.17.20 is vulnerable to this advisory.  The receipt requires
         # the actual database response to name it, rather than trusting exit 1.
         "finding": "GHSA-35jh-r3h4-6jhm",
@@ -340,8 +341,16 @@ def scanner_outcome(returncode: int, report: str, finding: str | None) -> str:
     return actual
 
 
-def _command(case: dict[str, str | None], executable: Path) -> list[str]:
-    fixture = Path(case["fixture"])
+def manifest_name(fixture: Path) -> str:
+    """The real manifest filename a fixture stands for: ``package-lock.fixture.json`` is ``package-lock.json``.
+
+    A fixture that carries its real filename is a manifest to every dependency updater, which raises alerts for
+    the deliberately vulnerable ones.  The scanner reads a copy under the real name, made in a scratch directory.
+    """
+    return fixture.name.replace(".fixture", "", 1)
+
+
+def _command(case: dict[str, str | None], executable: Path, fixture: Path) -> list[str]:
     if case["tool"] == "checkov":
         return [
             str(executable),
@@ -359,10 +368,16 @@ def _command(case: dict[str, str | None], executable: Path) -> list[str]:
 def _qualify_case(root: Path, destination: Path, candidate: str, case_id: str) -> dict[str, Any]:
     case = CASES[case_id]
     executable, executable_digest = _tool_identity(str(case["tool"]))
-    command = _command(case, executable)
-    started = datetime.now(UTC)
-    result = _run(command, root)
-    finished = datetime.now(UTC)
+    with TemporaryDirectory(prefix="tc-live-scanner-") as scratch:
+        fixture = root / str(case["fixture"])
+        scanned = Path(case["fixture"])
+        if case["tool"] == "osv-scanner":
+            scanned = Path(scratch) / manifest_name(fixture)
+            shutil.copyfile(fixture, scanned)
+        command = _command(case, executable, scanned)
+        started = datetime.now(UTC)
+        result = _run(command, root)
+        finished = datetime.now(UTC)
     report = result.stdout
     (destination / "scanner-report.json").write_text(report)
     (destination / "execution.log").write_text(

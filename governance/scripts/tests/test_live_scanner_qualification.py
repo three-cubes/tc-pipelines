@@ -5,6 +5,8 @@ for a Checkov or OSV Scanner invocation; the committed workflow is the live
 qualification boundary.
 """
 
+# 2641:US2.1 assurance is first-party beside its package and third-party in the tc-pipelines export, so the import blocks differ by layout.
+# isort: skip_file
 from __future__ import annotations
 
 import json
@@ -19,11 +21,14 @@ import pytest
 import yaml
 
 from assurance.live_scanners import (
+    CASES,
     TOOLS,
     WORKFLOW_PATH,
     ReceiptError,
     _checkov_python,
+    _command,
     digest,
+    manifest_name,
     scanner_outcome,
     validate_receipt,
 )
@@ -113,6 +118,21 @@ def test_checkov_runs_on_the_interpreter_of_its_venv_or_its_uv_tool_environment(
         (tmp_path / relative).write_text("")
 
     assert _checkov_python(tmp_path / "checkov") == tmp_path / expected
+
+
+def test_no_osv_fixture_carries_a_real_manifest_name_and_the_scanner_reads_it_under_that_name(
+    tmp_path,
+):  # 959:US2.1
+    """A fixture named ``package-lock.json`` is a manifest to every updater and raises permanent alerts."""
+    osv_cases = [case for case in CASES.values() if case["tool"] == "osv-scanner"]
+    assert osv_cases
+    for case in osv_cases:
+        fixture = ROOT / str(case["fixture"])
+        assert fixture.is_file()
+        assert ".fixture." in fixture.name
+        assert manifest_name(fixture) == "package-lock.json"
+        scanned = tmp_path / manifest_name(fixture)
+        assert str(scanned) in _command(case, Path("osv-scanner"), scanned)
 
 
 def test_live_scanner_receipt_binds_native_fixture_tool_and_rule_database(tmp_path):

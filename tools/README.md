@@ -68,7 +68,7 @@ Enrol one pull request in its repository's merge queue, as the canonical
 the one bounded GitHub write an agent session may run on its own.
 
 ```bash
-queue-pr <number> --head <40-hex sha> [--repo three-cubes/agent-platform|three-cubes/tc-agent-zone|three-cubes/kairix]
+queue-pr <number> --head <40-hex sha> [--repo three-cubes/agent-platform|three-cubes/kairix]
 ```
 
 | Argument | Meaning |
@@ -95,7 +95,7 @@ and `.azure` from the account database (never `$HOME` or `$AZURE_CONFIG_DIR`),
 and no proxy, CA or verification override. The command refuses to run from an
 installation the invoking user can modify. Host setup is therefore three
 root-owned files, once per host that runs agent sessions, and survives
-restarts: `make bootstrap-host` from the repository root installs this package
+restarts: `make -f execution/pipelines/privileged.mk bootstrap-host` from the repository root installs this package
 from the commit `execution/pipelines/tools/INSTALL_REF` pins (the Makefile reads it as `TC_AGENT_TOOLS_REF`) into `/opt/tc-agent-tools`
 with its commands in `/opt/tc-agent-tools/bin`, pins `command -v az` in
 `/etc/tc-agent-tools/az`, and adds `Bash(/opt/tc-agent-tools/bin/queue-pr:*)` to the
@@ -103,7 +103,7 @@ invoking user's `~/.claude/settings.json`; it asks for sudo once, changes
 nothing that is already in place, and verifies with `queue-pr --help`.
 `make bootstrap` runs its `--check` and names the target when a host lacks it.
 
-`make bootstrap-host` is agent-platform's wrapper; the public tc-pipelines
+`make -f execution/pipelines/privileged.mk bootstrap-host` is agent-platform's wrapper; the public tc-pipelines
 layout carries this directory without the Makefile or the script, so there the
 same three pieces are put in place by hand, from a verified commit of this
 package:
@@ -146,3 +146,16 @@ next: <command to verify>`. A credential-provider failure (`az` missing or
 failing, Key Vault denied, a malformed token exchange) exits 1 the same way and
 names only the exception type, never a value. Bad arguments exit 2 from the
 parser.
+
+## `app-check`
+
+Prove that an App ID and private key belong to the named App, and that the App is installed on the repository. It
+writes nothing. `approvals-app-setup` runs it before it stores the key or changes branch protection, so a wrong key or
+a missing installation stops setup with nothing changed (ADR-0047 amendment 9, PLA-1611).
+
+```bash
+app-check --app-id <id> --key-file <pem> --slug tc-agent-approvals --repo <owner>/<repo>
+```
+
+It signs an App JWT with the key, then reads `GET /app` and `GET /repos/<repo>/installation`. It prints `PASS`, or
+`FAIL` with what is wrong and the `next:` command.

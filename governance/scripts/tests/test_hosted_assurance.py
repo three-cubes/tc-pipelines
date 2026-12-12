@@ -138,7 +138,7 @@ def test_safe_surface_requires_an_executable_case(tmp_path, case):
     assert "case" in result.stderr
 
 
-@pytest.mark.parametrize("probe", ["gate", "mutation", "precommit"])
+@pytest.mark.parametrize("probe", ["gate", "precommit"])
 def test_hosted_fixture_commands_produce_real_outputs(tmp_path, probe):
     result = subprocess.run(
         [
@@ -156,11 +156,7 @@ def test_hosted_fixture_commands_produce_real_outputs(tmp_path, probe):
     assert result.returncode == 0, result.stderr
     data = json.loads((tmp_path / "result.json").read_text())
     assert data["status"] == "pass"
-    if probe == "mutation":
-        assert data["original_exit"] == 0
-        assert data["mutant_exit"] == 1
-        assert data["killed"] == 1
-    elif probe == "gate":
+    if probe == "gate":
         assert data["surfaces"] >= 35
 
 

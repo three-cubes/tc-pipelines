@@ -9,7 +9,7 @@
 # config + CODEOWNERS + dependabot.yml +
 # .gitignore from the template repo, distributes the agent-affordance + harness
 # payload (rendered skeletons + sonar-sqaa hook + safe-commit/preflight), RENDERS
-# the quality-gate wiring (pyproject [tool.tc_fitness] + ci.yml + preparation-writeback.yml +
+# the quality-gate wiring (pyproject [tool.tc_fitness] + ci.yml +
 # Makefile + .secrets.baseline + CORE catalogue + repo-local git-hooks), and
 # `--verify`s that the applied ruleset's required contexts match the jobs ci.yml
 # emits — so a bootstrapped repo's `main` ruleset never requires a check nothing
@@ -42,7 +42,7 @@
 # quality-gate-wiring render.
 #
 # No live git: every section RENDERS/VERIFIES locally and PRINTS the fetch+commit
-# sequence — it never pushes (subagent-orchestration: no live ops from a bootstrap).
+# sequence — it never pushes (agent-working directive: no live ops from a bootstrap).
 
 set -euo pipefail
 
@@ -506,7 +506,7 @@ fi
 # PR permanently blocked. This section RENDERS the wiring that emits those exact
 # contexts — pyproject `[tool.tc_fitness]` + the CORE catalogue + ci.yml (the
 # reusable caller + the `Quality gate`/`no-attribution`/`SonarCloud scan`
-# aggregators) + preparation-writeback.yml + Makefile + .secrets.baseline + repo-local
+# aggregators) + Makefile + .secrets.baseline + repo-local
 # git-hooks — into $OUT_DIR, ready to copy into the repo. Same no-live-git design:
 # it renders/verifies locally and prints the commit sequence. Toggle off with
 # --no-wiring.
@@ -527,7 +527,6 @@ if [[ "$DO_WIRING" == "1" ]]; then
     # CI: the caller + the aggregators that carry the bare required contexts. The
     # SONAR-BLOCK is kept/stripped by render_wiring per --sonar/--no-sonar.
     render_wiring "workflows/ci.yml.tmpl"          "${OUT_DIR}/.github/workflows/ci.yml"
-    render_wiring "workflows/preparation-writeback.yml.tmpl" "${OUT_DIR}/.github/workflows/preparation-writeback.yml"
 
     # The ruleset that MATCHES the emitted contexts (sonar-trimmed under --no-sonar).
     render_ruleset "$RULESET_SRC" "${OUT_DIR}/.github/rulesets/main-product.json"

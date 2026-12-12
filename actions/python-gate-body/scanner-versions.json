@@ -1,14 +1,26 @@
 {
   "checkov": {
-    "version": "3.2.531"
+    "version": "3.4.11"
   },
   "osv-scanner": {
-    "version": "2.6.0",
+    "version": "2.7.1",
     "sha256": {
-      "darwin_amd64": "60c5296637e977b28eeda5c7f13573e447659a632922737f94d11fa7e30ad6ca",
-      "darwin_arm64": "98c460dcd37de25819babd757d04542045b6243113e209edcd4d89fedb0256b4",
-      "linux_amd64": "ca69b3d3cd08f889a49dc0a383122f71cc528b83803671df5fd874d97485b108",
-      "linux_arm64": "2c71403eb443d05891c4f268c3ad771cf4f16e5443463fd7851ef8f454d3c7e4"
+      "darwin_amd64": "b8420d5485ba792626315f1bf9a5a2046e971d38eea75bf9090c38852dbc3b1b",
+      "darwin_arm64": "b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3",
+      "linux_amd64": "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8",
+      "linux_arm64": "983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81"
+    }
+  },
+  "semgrep": {
+    "version": "1.168.0"
+  },
+  "vale": {
+    "version": "3.25.1",
+    "sha256": {
+      "darwin_amd64": "e27097e84a812d45546de8d6a4ffa75538cab39c96f79b153b601240f8cefaf9",
+      "darwin_arm64": "fbcaa68d9b9e229b9c8dc918f209e93572ce943039700b7e04a423ff12f684cd",
+      "linux_amd64": "4bf5c5176b682b1da0830f471584d3494f1c2e27ee3029e1ad6f6661d4962182",
+      "linux_arm64": "2a69755b68118c612c455fc0c5ea1b9438519aa1c852e3fb303b3ad97141bbb0"
     }
   }
 }

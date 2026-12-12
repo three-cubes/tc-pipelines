@@ -1,4 +1,4 @@
-name: release prepared merge
+name: "Reusable — release prepared merge"
 
 # Resolve a reviewed preparation receipt from the exact PR merge commit, then
 # delegate tag and GitHub Release creation to the canonical release spine.

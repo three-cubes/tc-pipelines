@@ -7,12 +7,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from pathlib import Path
 
 try:  # Executable both as ``python assurance/...`` and as a package module.
-    from .receipt import ReceiptError, read
+    from .receipt import ReceiptError
 except ImportError:  # pragma: no cover - exercised by the workflow entrypoint.
-    from receipt import ReceiptError, read
+    from receipt import ReceiptError
 
 MAX_DOWNLOAD = 16 * 1024 * 1024
 MAX_ATTEMPTS = 4
@@ -108,10 +107,3 @@ def executed_workflow(run, repository, workflow_path, revision):
         and run.get("head_sha") == revision
         and (run.get("repository") or {}).get("full_name") == repository
     )
-
-
-def validate_mutation(path):
-    result = read(Path(path))
-    if result != {"status": "pass", "original_exit": 0, "mutant_exit": 1, "killed": 1}:
-        raise ReceiptError("native mutation result did not terminally pass")
-    return result

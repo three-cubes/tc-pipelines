@@ -5,7 +5,7 @@
 # it or at another version.
 # Generated: do not edit. When scanner-versions.json moves Checkov, run
 #   bash execution/pipelines/actions/python-gate-body/generate-checkov-constraints.sh
-# review the diff and commit both copies.
+# review the diff and commit it.
 aiodns==3.6.1
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
@@ -15,9 +15,9 @@ annotated-types==0.8.0
 argcomplete==3.7.2
 asteval==1.0.10
 attrs==26.1.0
-bc-detect-secrets==1.5.47
+bc-detect-secrets==1.5.55
 bc-jsonpath-ng==1.6.1
-bc-python-hcl2==0.4.3
+bc-python-hcl2==0.4.5
 beartype==0.23.1
 beautifulsoup4==4.15.0
 boolean-py==5.0
@@ -28,19 +28,20 @@ cachetools==5.5.2
 certifi==2026.7.22
 cffi==2.1.1
 charset-normalizer==3.5.2
-checkov==3.2.531
+checkov==3.4.11
 click==8.5.0
 click-option-group==0.5.9
 cloudsplaining==0.7.0
 colorama==0.4.6
 configargparse==1.8.0
 contextlib2==21.6.0
-cyclonedx-python-lib==7.6.2
+cyclonedx-python-lib==11.13.0
 decorator==5.3.1
 defusedxml==0.7.1
 docker==7.2.0
 dockerfile-parse==2.0.1
 dpath==2.1.3
+ecdsa==0.19.2
 frozenlist==1.8.0
 gitdb==4.0.12
 gitpython==3.2.0
@@ -66,7 +67,7 @@ ply==3.11
 policy-sentry==0.13.2
 prettytable==3.18.0
 propcache==0.5.4
-py-serializable==1.1.2
+py-serializable==2.2.0
 pycares==4.11.0
 pycep-parser==0.5.1
 pycparser==3.11 ; implementation_name != 'PyPy'

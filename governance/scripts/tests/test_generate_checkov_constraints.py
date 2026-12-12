@@ -7,6 +7,7 @@ output file, so a rerun at the same Checkov must leave both committed copies unc
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -79,7 +80,7 @@ def _generate(tmp_path: Path, root: Path, **extra_env: str) -> subprocess.Comple
     )
 
 
-def test_a_rerun_at_the_committed_pin_reproduces_both_copies_byte_for_byte(tmp_path: Path) -> None:
+def test_a_rerun_at_the_committed_pin_reproduces_the_gate_copy_byte_for_byte(tmp_path: Path) -> None:
     root = _layout(tmp_path)
 
     result = _generate(tmp_path, root)
@@ -91,23 +92,44 @@ def test_a_rerun_at_the_committed_pin_reproduces_both_copies_byte_for_byte(tmp_p
     assert packaged.read_bytes() == PACKAGED.read_bytes()
 
 
-def test_a_checkov_bump_in_the_catalogue_rewrites_both_copies_and_keeps_the_header(tmp_path: Path) -> None:
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_1432_a_checkov_bump_rewrites_only_the_gate_copy_and_edits_no_held_file(tmp_path: Path) -> None:
+    """1432:US4.1: the bump procedure (edit the catalogue, run the generator) changes only released files: the
+    engine's packaged copy, which CODEOWNERS holds, moves with an engine release, not with the bump."""
     root = _layout(tmp_path, version="9.9.9")
+    before = _snapshot(root)
 
     result = _generate(tmp_path, root)
 
     assert result.returncode == 0, result.stderr
     assert "checkov==9.9.9" in (tmp_path / "uv.log").read_text(encoding="utf-8")
     assert "asteval>=1.0.9,<1.1" in (tmp_path / "uv.log").read_text(encoding="utf-8")
-    for copy in (
-        root / "execution" / "pipelines" / "actions" / "python-gate-body" / "checkov-constraints.txt",
-        root / "assurance" / "fitness" / "src" / "tc_fitness" / "checkov-constraints.txt",
-    ):
-        text = copy.read_text(encoding="utf-8")
-        assert "checkov==9.9.9\n" in text
-        assert "checkov==3.2.531" not in text
-        assert text.startswith("# The complete Checkov tool environment")
-        assert f"bash execution/pipelines/actions/python-gate-body/{GENERATOR}" in text
+    gate = root / "execution" / "pipelines" / "actions" / "python-gate-body" / "checkov-constraints.txt"
+    text = gate.read_text(encoding="utf-8")
+    assert "checkov==9.9.9\n" in text and "checkov==3.2.531" not in text
+    assert text.startswith("# The complete Checkov tool environment")
+    assert f"bash execution/pipelines/actions/python-gate-body/{GENERATOR}" in text
+    after = _snapshot(root)
+    changed = sorted(path for path in after if before.get(path) != after[path])
+    assert changed == ["execution/pipelines/actions/python-gate-body/checkov-constraints.txt"], changed
+    # With the catalogue the bump edited, every file the bump touches is released (the monorepo layout only: the
+    # tc-pipelines export carries neither CODEOWNERS nor the matcher the merge queue reads it with).
+    matcher = REPO_ROOT / "assurance" / "checks" / "admission_tier.py"
+    if not matcher.is_file():
+        return
+    spec = importlib.util.spec_from_file_location("admission_tier_for_checkov", matcher)
+    assert spec and spec.loader
+    admission_tier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(admission_tier)
+    # 1640:US2.2 the control-plane list, not CODEOWNERS, says a path is held
+    patterns = admission_tier.control_plane_patterns(
+        (REPO_ROOT / "assurance" / "governance" / "control-plane.paths").read_text(encoding="utf-8")
+    )
+    touched = [*changed, "execution/pipelines/actions/python-gate-body/scanner-versions.json"]
+    assert not admission_tier.control_plane_paths(touched, patterns), touched
 
 
 def test_the_documented_regeneration_recipe_names_the_committed_generator() -> None:

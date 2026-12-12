@@ -1,0 +1,17 @@
+{
+  "name": "tc-agent-approvals",
+  "description": "Posts the Claude Approvals commit status for agent-platform: the independent reviewer's verdict on a pull request's exact head (ADR-0047 amendment 9). Only main's claude-approvals.yml mints its token.",
+  "url": "https://github.com/three-cubes",
+  "public": false,
+  "default_events": [],
+  "hook_attributes": {
+    "active": false
+  },
+  "default_permissions": {
+    "checks": "read",
+    "contents": "read",
+    "metadata": "read",
+    "pull_requests": "read",
+    "statuses": "write"
+  }
+}

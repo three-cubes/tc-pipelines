@@ -1,12 +1,11 @@
-name: event-dispatch
+name: "Reusable — event-dispatch"
 
 # Reusable (workflow_call) — the FAILURE-DRIVEN side of the Autonomous Delivery
 # loop (Autonomous Delivery Platform initiative · SP-C "Failure-Driven Loop" ·
 # Increment-3 "Shape-as-orchestrator + enforcing hooks" · decision D5: the loop
 # lives in committed GitHub-Actions event-dispatch). SP-C-2 · PLA-310.
 #
-# Where verify-and-close.yml (SP-C-3) is the DETERMINISTIC CLOSE side, this is
-# the EVENT-DRIVEN OPEN side: it turns a CI-red run or a PR review-comment into
+# This is the EVENT-DRIVEN OPEN side (its close side, verify-and-close, is retired): it turns a CI-red run or a PR review-comment into
 # the NEXT action, with no human re-prompt. A consumer wires a thin trigger
 # workflow (`on: workflow_run` conclusion=failure, or `on: issue_comment` /
 # `pull_request_review` on an agent PR) that `uses:` this reusable and forwards
@@ -21,16 +20,13 @@ name: event-dispatch
 #      failing check name + failure-log link (+ an optional first-actionable
 #      `fix:` line); on a review-comment the comment author, thread link, and
 #      the comment body itself.
-#   3. Applies the `needs-redispatch` label and moves the issue to a needs-fix
-#      (backlog-type) state.
+#   3. Applies the `needs-redispatch` label. It never changes the issue's status:
+#      Linear's own automations own it (specs/2442-linear-is-the-status-machine).
 #
-# That label + state IS the re-dispatch signal. It is consumed by the backlog
-# dispatcher (orchestration/loops/loop_dispatcher.py, whose CANDIDATE_STATE_TYPE is
-# `backlog`), which re-picks the issue on its next pass. This workflow EMITS the
-# signal only — it does NOT spawn an agent itself (agent dispatch + the
-# storm/dispatch-cap live on the dispatcher/SP-C-1 side). Emitting the signal is
-# idempotent: adding a label already present and moving to the current state are
-# both no-ops, so re-delivery of the same event re-asserts the same signal
+# That label IS the re-dispatch signal, read by whoever picks up the work (the loop
+# dispatcher that once did is retired, PLA-2434). This workflow EMITS the
+# signal only — it does NOT spawn an agent itself. Emitting the signal is
+# idempotent: adding a label already present is a no-op, so re-delivery of the same event re-asserts the same signal
 # rather than double-dispatching.
 #
 # Injection-safe per the org workflow standard: every caller-supplied input and
@@ -41,7 +37,7 @@ name: event-dispatch
 # query. The Linear API key is scoped to ONLY the Linear step and never written
 # to a job or step output.
 #
-# Key provisioning — two paths (RECOMMENDED first), mirroring verify-and-close:
+# Key provisioning — two paths (RECOMMENDED first):
 #   * SECRET-FREE (recommended): set `linear-key-vault` to an Azure Key Vault
 #     name. The job federates to Azure via Workload Identity Federation (OIDC,
 #     no stored credential) and reads the key from Key Vault at run time inside
@@ -136,16 +132,13 @@ on:
         default: ""
       needs-fix-state:
         description: >-
-          Linear workflow-state NAME the issue moves to so the backlog
-          dispatcher re-picks it. Matched case-insensitively; falls back to the
-          team's first `backlog` then `unstarted` state. MUST resolve to a
-          backlog-type state for loop_dispatcher.py to re-pick it (its
-          CANDIDATE_STATE_TYPE is `backlog`).
+          Accepted for compatibility with existing callers and ignored: this workflow no longer moves the
+          issue, because Linear's own automations set its status (PLA-2442).
         type: string
         default: "Backlog"
       needs-redispatch-label:
         description: >-
-          Label added to the issue so the backlog dispatcher re-queues it.
+          Label added to the issue so an agent can pick it up again.
           Created on the issue's team if it does not exist yet.
         type: string
         default: "needs-redispatch"
@@ -321,7 +314,7 @@ jobs:
         # time. The azure-* inputs are typically vars.AZURE_CLIENT_ID /
         # _TENANT_ID / _SUBSCRIPTION_ID on the caller. Requires `id-token: write`.
         if: inputs.linear-key-vault != '' && steps.resolve.outputs.resolved == 'true'
-        uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@b0268816c0dfa911da7b59b03b8b58f7292e7295 # v2.2.1
+        uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
         with:
           client-id: ${{ inputs.azure-client-id }}
           tenant-id: ${{ inputs.azure-tenant-id }}
@@ -342,7 +335,6 @@ jobs:
           LINEAR_API_URL: ${{ inputs.linear-api-url }}
           KIND: ${{ steps.kind.outputs.kind }}
           ISSUE_ID: ${{ steps.resolve.outputs.issue-id }}
-          NEEDS_FIX_STATE: ${{ inputs.needs-fix-state }}
           REDISPATCH_LABEL: ${{ inputs.needs-redispatch-label }}
           FAILING_CHECK: ${{ inputs.failing-check }}
           FAILURE_SUMMARY: ${{ inputs.failure-summary }}
@@ -402,7 +394,7 @@ jobs:
           # Linear's `issue(id:)` accepts the human identifier (e.g. PLA-310).
           # shellcheck disable=SC2016
           q_issue='query($id:String!){ issue(id:$id){ id identifier
-            team{ id states{ nodes{ id name type } } labels{ nodes{ id name } } }
+            team{ id labels{ nodes{ id name } } }
           } }'
           issue_json="$(gql "$q_issue" "$(jq -n --arg id "$ISSUE_ID" '{id:$id}')")"
           uuid="$(jq -r '.data.issue.id // empty' <<<"$issue_json")"
@@ -410,35 +402,6 @@ jobs:
             echo "::error::Linear issue '$ISSUE_ID' not found via the API." >&2
             exit 1
           fi
-
-          state_by_name_or_type() {
-            # $1 = wanted name; $2.. = fallback type order
-            local wanted="$1"; shift
-            local id
-            id="$(jq -r --arg n "$wanted" '
-              .data.issue.team.states.nodes
-              | (map(select(.name|ascii_downcase == ($n|ascii_downcase)))[0].id) // empty' \
-              <<<"$issue_json")"
-            if [[ -z "$id" ]]; then
-              local t
-              for t in "$@"; do
-                id="$(jq -r --arg t "$t" '
-                  .data.issue.team.states.nodes
-                  | (map(select(.type == $t))[0].id) // empty' <<<"$issue_json")"
-                [[ -n "$id" ]] && break
-              done
-            fi
-            printf '%s' "$id"
-          }
-
-          move_state() {
-            local state_id="$1"
-            # shellcheck disable=SC2016
-            local m='mutation($id:String!,$state:String!){
-              issueUpdate(id:$id, input:{stateId:$state}){ success } }'
-            gql "$m" "$(jq -n --arg id "$uuid" --arg state "$state_id" \
-              '{id:$id,state:$state}')" >/dev/null
-          }
 
           add_comment() {
             # shellcheck disable=SC2016
@@ -468,21 +431,10 @@ jobs:
               body+="- fix: ${FAILURE_SUMMARY}${nl}"
             fi
           fi
-          body+="${nl}Moved to '${NEEDS_FIX_STATE}' and labelled"
-          body+=" '${REDISPATCH_LABEL}' so the backlog dispatcher"
-          body+=" (governance/loop/loop_dispatcher.py) re-picks it. This EMITS"
-          body+=" the re-dispatch signal (label + state) — it does not spawn an"
+          body+="${nl}Labelled '${REDISPATCH_LABEL}' so it is picked up again; its"
+          body+=" status is left to Linear. This EMITS the re-dispatch signal"
+          body+=" (the label) — it does not spawn an"
           body+=" agent itself. Autonomous Delivery Platform / SP-C (PLA-310)."
-
-          # Move to a needs-fix state the backlog dispatcher re-picks (its
-          # CANDIDATE_STATE_TYPE is `backlog`); fall back backlog -> unstarted.
-          sid="$(state_by_name_or_type "$NEEDS_FIX_STATE" backlog unstarted)"
-          if [[ -z "$sid" ]]; then
-            echo "::error::no '$NEEDS_FIX_STATE' (or backlog/unstarted-type)" \
-              "state on the issue's team." >&2
-            exit 1
-          fi
-          move_state "$sid"
 
           # Find, or create on the team, the needs-redispatch label; then add it.
           # Adding a label already present is a no-op, so the emit is idempotent.
@@ -511,8 +463,8 @@ jobs:
           fi
 
           add_comment "$body"
-          echo "event-dispatch ($KIND): $ISSUE_ID annotated, moved to" \
-            "'$NEEDS_FIX_STATE' + '$REDISPATCH_LABEL' — re-dispatch signal emitted."
+          echo "event-dispatch ($KIND): $ISSUE_ID annotated and labelled" \
+            "'$REDISPATCH_LABEL' — re-dispatch signal emitted; its status is Linear's."
 
       - name: Note unresolved issue (never mis-annotate)
         if: steps.resolve.outputs.resolved != 'true'
@@ -523,8 +475,7 @@ jobs:
         run: |
           set -euo pipefail
           # With no resolvable Linear id we DO NOT guess an issue to touch —
-          # annotating the wrong issue is worse than a skip (mirrors the
-          # verify-and-close deterministic-fallback rule).
+          # annotating the wrong issue is worse than a skip.
           echo "::warning::event-dispatch (${KIND}): no Linear issue id resolved" \
             "from branch='${BRANCH}' or the PR body — skipping the annotation +" \
             "re-dispatch signal. fix: name the agent branch per the org" \

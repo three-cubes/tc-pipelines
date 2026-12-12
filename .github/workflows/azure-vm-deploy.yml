@@ -27,19 +27,41 @@ name: 'Reusable — Azure VM deploy (WIF → snapshot → apply → smoke)'
 #               cd "$TC_DEPLOY_ROOT" && git pull --ff-only
 #               bash devsecops/apply/hermes/apply-config.sh --no-snapshot
 #             smoke-units: 'hermes-gateway-northcoast-retention.service'
+#           - vm-name: vm-runtime
+#             # Private GHCR images the host pulls before this target's apply, with
+#             # the job's own GITHUB_TOKEN (see "Registry pull" below).
+#             pull-images:
+#               - ghcr.io/three-cubes/caddy@sha256:<64 hex>
+#             apply-script: |
+#               bash "$TC_DEPLOY_ROOT/apply.sh"
 #         op-tag: deploy-on-merge
 #         skip-snapshot: ${{ inputs.skip_snapshot }}
 #         environment-name: production  # the GitHub environment the deploy identity trusts
 #       permissions:
 #         contents: read
 #         id-token: write
-#         packages: write  # only required when passing ghcr-actions-token
+#         packages: read  # a target declares pull-images (packages: write only when passing ghcr-actions-token)
 #       secrets:
 #         ghcr-actions-token: ${{ secrets.GITHUB_TOKEN }}
 #         hermes-runtime-secrets-b64: ${{ secrets.HERMES_RUNTIME_SECRETS_B64 }}
 #
 # The `targets` input is a YAML string. Parsed at runtime by yq inside the
 # job. Each target gets snapshot → apply → smoke in sequence.
+#
+# Registry pull: a target that declares `pull-images` gets its images pulled on
+# the host in the "Pull images before preflight" step, ahead of every target's
+# preflight, snapshot and apply, because the preflight reads the bundle image
+# the pull places (spec 2373). Each pull is a managed run command of its own.
+# The job's GITHUB_TOKEN (the caller grants `packages: read`) reaches the host
+# only as the protected TC_REGISTRY_PULL_TOKEN parameter; the host logs in with
+# --password-stdin into a per-run DOCKER_CONFIG under one root on /run (tmpfs),
+# pulls, logs out and removes it. Cleanup is state-based: every pull first
+# sweeps the whole root, and the always() cleanup sweeps it again, so even a
+# pull killed outright leaves no credential behind. The token itself is revoked
+# when the job ends. A failed pull fails the job before any host script runs.
+# The pull and apply steps source their run-command helpers from a file the
+# "Install run-command helpers" step writes, so the workflow reads nothing from
+# its caller's workspace.
 
 on:
   workflow_call:
@@ -64,7 +86,9 @@ on:
       targets:
         description: |
           YAML string. List of {vm-name, apply-script, smoke-units} maps.
-          See header comment for the canonical shape.
+          See header comment for the canonical shape. A target may also declare
+          `pull-images`: a list of ghcr.io image references the host pulls with
+          the job's own token before the apply (the caller grants `packages: read`).
         required: true
         type: string
       op-tag:
@@ -216,9 +240,20 @@ jobs:
     name: WIF → snapshot → apply → smoke
     runs-on: ubuntu-latest
     # Empty resolves to no environment (the pre-input behaviour); a name puts the
-    # job behind that environment's reviewers and branch policy and gives it the
+    # job behind that environment's protection rules and branch policy and gives it the
     # environment OIDC subject.
     environment: ${{ inputs.environment-name }}
+    env:
+      # The registry pull's one limit: the run command's timeout, and no other.
+      REGISTRY_PULL_TIMEOUT_SECONDS: '3600'
+      # The one root a pull's temporary Docker config lives under on the host,
+      # swept by every pull before it logs in and by the always() cleanup.
+      # TC_REGISTRY_AUTH_ROOT only moves it for the contract tests.
+      REGISTRY_AUTH_SWEEP: >-
+        tc_registry_auth_root="${TC_REGISTRY_AUTH_ROOT:-/run/runtime-deploy/registry-auth}"
+        && rm -rf -- "$tc_registry_auth_root"
+        && mkdir -p -- "${tc_registry_auth_root%/*}"
+        && mkdir -m 0700 -- "$tc_registry_auth_root"
     outputs:
       preflight-status: ${{ steps.preflight.outputs.status }}
       preflight-receipt-digest: ${{ steps.preflight.outputs.receipt-digest }}
@@ -242,6 +277,7 @@ jobs:
           CONTAINER_ROLLBACK_RECEIPT_DIGEST: ${{ inputs.container-rollback-receipt-digest }}
           PROTECTED_DIAGNOSTIC_PREFIX: ${{ inputs.protected-diagnostic-prefix }}
           PROTECTED_DIAGNOSTIC_RECEIPT_PREFIX: ${{ inputs.protected-diagnostic-receipt-prefix }}
+          TARGETS_YAML: ${{ inputs.targets }}
         run: |
           set -euo pipefail
           SKIP_SNAPSHOT="${SKIP_SNAPSHOT:-false}"
@@ -293,6 +329,33 @@ jobs:
             DEPLOY_ROOT_EXPORT="export TC_DEPLOY_ROOT=$(printf '%q' "$DEPLOY_ROOT")"
           fi
           echo "deploy-root-export=${DEPLOY_ROOT_EXPORT}" >>"${GITHUB_OUTPUT:-/dev/null}"
+          # Each target's pull-images, before the Azure login: a list of ghcr.io
+          # references. Docker rejects a malformed one; the apply step quotes each.
+          # `targets` is required, so only this step's own tests run without it.
+          TARGETS_YAML="${TARGETS_YAML:-}"
+          if [[ -n "$TARGETS_YAML" ]]; then
+            for i in $(seq 0 $(($(echo "$TARGETS_YAML" | yq 'length' -) - 1))); do
+              case "$(echo "$TARGETS_YAML" | yq ".[${i}].pull-images | type" -)" in
+                '!!null') continue ;;
+                '!!seq') ;;
+                *)
+                  echo "::error::target ${i}: pull-images must be a list of ghcr.io image references"
+                  exit 1
+                  ;;
+              esac
+              mapfile -t PULL_IMAGES < <(echo "$TARGETS_YAML" | yq ".[${i}].pull-images[]" -)
+              if [[ "${#PULL_IMAGES[@]}" -eq 0 ]]; then
+                echo "::error::target ${i}: pull-images is empty; list an image or remove the key"
+                exit 1
+              fi
+              for image in "${PULL_IMAGES[@]}"; do
+                if [[ "$image" != ghcr.io/?* || "$image" =~ [[:space:]] ]]; then
+                  echo "::error::target ${i}: pull-images entry '${image}' is not a ghcr.io image reference"
+                  exit 1
+                fi
+              done
+            done
+          fi
           python3 - <<'PY'
           import base64
           import binascii
@@ -330,7 +393,7 @@ jobs:
           PY
 
       - name: WIF Azure login
-        uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@b0268816c0dfa911da7b59b03b8b58f7292e7295 # v2.2.1
+        uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
         with:
           client-id: ${{ inputs.azure-client-id || vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ inputs.azure-tenant-id || vars.AZURE_TENANT_ID }}
@@ -346,6 +409,360 @@ jobs:
           # Extract just the VM names for the snapshot step (comma-separated).
           VM_LIST=$(echo "$TARGETS_YAML" | yq '[.[].vm-name] | join(",")' -)
           echo "vm-list=${VM_LIST}" >>"$GITHUB_OUTPUT"
+
+      # The run-command helpers the Pull and Apply steps share, defined once here (so actionlint and shellcheck read them
+      # as shell) and written with `declare -f` to a file those steps source. The reusable is published to other
+      # repositories, so the helpers cannot be a file of this one. The functions read the protected values the step that
+      # sources them holds (GHCR_ACTIONS_TOKEN, HERMES_RUNTIME_SECRETS_B64, REGISTRY_PULL_TOKEN), RG, PENDING_MANAGED_VM,
+      # PENDING_MANAGED_COMMAND and REGISTRY_PULL_TIMEOUT_SECONDS; this step holds none of them.
+      - name: Install run-command helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2317,SC2329  # rationale: invoked through run_with_retry as a command argument
+          managed_apply_create() {
+            local vm="$1"
+            local command_name="$2"
+            local script="$3"
+            # `registry-pull` carries only the pull token, under the pull's own
+            # limit; the apply never carries it.
+            local purpose="${4:-apply}"
+            local timeout_seconds=5400
+            local ghcr_token_fd=""
+            local runtime_secret_fd=""
+            local pull_token_fd=""
+            local -a protected_parameters=()
+            local rc=0
+            # Azure CLI treats each protected parameter as one nargs item.
+            # Give every value its own inherited FD and argv item; rebuild the
+            # streams on every retry because az consumes them while parsing.
+            if [[ "$purpose" == registry-pull ]]; then
+              timeout_seconds="$REGISTRY_PULL_TIMEOUT_SECONDS"
+              exec {pull_token_fd}< <(
+                printf 'TC_REGISTRY_PULL_TOKEN=%s' "${REGISTRY_PULL_TOKEN:-}"
+              )
+              protected_parameters+=("@/dev/fd/${pull_token_fd}")
+            elif [[ -n "${GHCR_ACTIONS_TOKEN:-}" ]]; then
+              exec {ghcr_token_fd}< <(
+                printf 'HERMES_GHCR_ACTIONS_TOKEN=%s' "$GHCR_ACTIONS_TOKEN"
+              )
+              protected_parameters+=("@/dev/fd/${ghcr_token_fd}")
+            fi
+            if [[ "$purpose" != registry-pull && -n "${HERMES_RUNTIME_SECRETS_B64:-}" ]]; then
+              exec {runtime_secret_fd}< <(
+                printf 'HERMES_RUNTIME_SECRETS_B64=%s' "$HERMES_RUNTIME_SECRETS_B64"
+              )
+              protected_parameters+=("@/dev/fd/${runtime_secret_fd}")
+            fi
+            az vm run-command create \
+              --resource-group "$RG" \
+              --vm-name "$vm" \
+              --run-command-name "$command_name" \
+              --script "$script" \
+              --protected-parameters "${protected_parameters[@]}" \
+              --timeout-in-seconds "$timeout_seconds" \
+              --query 'provisioningState' -o tsv || rc=$?
+            if [[ -n "$ghcr_token_fd" ]]; then
+              exec {ghcr_token_fd}<&-
+            fi
+            if [[ -n "$runtime_secret_fd" ]]; then
+              exec {runtime_secret_fd}<&-
+            fi
+            if [[ -n "$pull_token_fd" ]]; then
+              exec {pull_token_fd}<&-
+            fi
+            return "$rc"
+          }
+
+          redact_stream() {
+            local line
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              if [[ -n "${GHCR_ACTIONS_TOKEN:-}" ]]; then
+                line="${line//"$GHCR_ACTIONS_TOKEN"/***}"
+              fi
+              if [[ -n "${HERMES_RUNTIME_SECRETS_B64:-}" ]]; then
+                line="${line//"$HERMES_RUNTIME_SECRETS_B64"/***}"
+              fi
+              if [[ -n "${REGISTRY_PULL_TOKEN:-}" ]]; then
+                line="${line//"$REGISTRY_PULL_TOKEN"/***}"
+              fi
+              printf '%s\n' "$line"
+            done
+          }
+
+          # az vm run-command is serialised per-VM by Azure — invocations
+          # collide with a (Conflict) error when a prior extension run is
+          # still in flight (operator ad-hoc commands, prior deploy that
+          # didn't finish cleaning up, etc.). Retry with backoff so the
+          # workflow doesn't fail on transient collisions.
+          run_with_retry() {
+            local description="$1"; shift
+            local attempt=1
+            local max_attempts=5
+            local wait_seconds=10
+            while [[ $attempt -le $max_attempts ]]; do
+              local attempt_dir stdout_pipe stderr_pipe stdout_file stderr_file stdout_pid stderr_pid rc
+              attempt_dir=$(mktemp -d)
+              stdout_pipe="${attempt_dir}/stdout.pipe"
+              stderr_pipe="${attempt_dir}/stderr.pipe"
+              stdout_file="${attempt_dir}/stdout"
+              stderr_file="${attempt_dir}/stderr"
+              mkfifo "$stdout_pipe" "$stderr_pipe"
+              redact_stream <"$stdout_pipe" >"$stdout_file" &
+              stdout_pid=$!
+              redact_stream <"$stderr_pipe" >"$stderr_file" &
+              stderr_pid=$!
+              set +e
+              "$@" >"$stdout_pipe" 2>"$stderr_pipe"
+              rc=$?
+              set -e
+              wait "$stdout_pid"
+              wait "$stderr_pid"
+              if [[ "$rc" -eq 0 ]]; then
+                if [[ -s "$stderr_file" ]]; then
+                  cat "$stderr_file" >&2
+                fi
+                cat "$stdout_file"
+                rm -rf "$attempt_dir"
+                return 0
+              fi
+              if grep -q "(Conflict)" "$stderr_file"; then
+                echo "::warning::${description}: attempt ${attempt}/${max_attempts} hit (Conflict); retrying in ${wait_seconds}s" >&2
+                cat "$stderr_file" >&2
+                rm -rf "$attempt_dir"
+                sleep "$wait_seconds"
+                wait_seconds=$((wait_seconds * 2))
+                attempt=$((attempt + 1))
+                continue
+              fi
+              # Non-Conflict error — surface immediately, don't retry blindly.
+              cat "$stdout_file" >&2
+              cat "$stderr_file" >&2
+              rm -rf "$attempt_dir"
+              return 1
+            done
+            echo "::error::${description}: exhausted ${max_attempts} retries on (Conflict)" >&2
+            return 1
+          }
+
+          cleanup_managed_command() {
+            if [[ -z "${PENDING_MANAGED_VM:-}" || -z "${PENDING_MANAGED_COMMAND:-}" ]]; then
+              return 0
+            fi
+            local vm="$PENDING_MANAGED_VM"
+            local command_name="$PENDING_MANAGED_COMMAND"
+            local delete_output
+            if ! delete_output=$(run_with_retry "delete managed apply command on ${vm}" \
+              az vm run-command delete \
+              --resource-group "$RG" \
+              --vm-name "$vm" \
+              --run-command-name "$command_name" \
+              --yes); then
+              printf '%s\n' "$delete_output" >&2
+              echo "::error::failed to delete managed apply command ${command_name} on ${vm}"
+              return 1
+            fi
+            PENDING_MANAGED_VM=""
+            PENDING_MANAGED_COMMAND=""
+          }
+          (
+            umask 077
+            declare -f managed_apply_create redact_stream run_with_retry cleanup_managed_command \
+              >"${RUNNER_TEMP}/azure-run-command.lib"
+          )
+
+      - name: Pull images before preflight
+        id: pull
+        shell: bash
+        env:
+          # The job's own short-lived token (the caller grants packages: read):
+          # the registry pull's protected parameter, never the apply's.
+          REGISTRY_PULL_TOKEN: ${{ github.token }}
+          REGISTRY_PULL_USERNAME: ${{ github.actor }}
+          # Whether the apply carries a protected secret, learned without this step holding it.
+          MANAGED_APPLY: ${{ secrets.ghcr-actions-token != '' || secrets.hermes-runtime-secrets-b64 != '' }}
+          TARGETS_YAML: ${{ inputs.targets }}
+          RG: ${{ inputs.resource-group }}
+        run: |
+          set -euo pipefail
+          # The protected parameter is the sole token transport. Keep the job token as a
+          # non-exported shell value so unrelated child processes in this step do not
+          # inherit it. This step holds no other protected value.
+          PROTECTED_REGISTRY_PULL_TOKEN="${REGISTRY_PULL_TOKEN:-}"
+          unset REGISTRY_PULL_TOKEN
+          declare REGISTRY_PULL_TOKEN="$PROTECTED_REGISTRY_PULL_TOKEN"
+          unset PROTECTED_REGISTRY_PULL_TOKEN
+          readonly REGISTRY_PULL_TOKEN
+          # The helpers the apply step shares: retry, redaction, create and delete of a managed run command.
+          # shellcheck disable=SC1090  # rationale: the file is written by the install step at run time
+          source "${RUNNER_TEMP}/azure-run-command.lib"
+
+          COUNT=$(echo "$TARGETS_YAML" | yq 'length' -)
+          PULL_DECLARED=false
+          for i in $(seq 0 $((COUNT - 1))); do
+            if [[ "$(echo "$TARGETS_YAML" | yq ".[${i}].pull-images | type" -)" == '!!seq' ]]; then
+              PULL_DECLARED=true
+            fi
+          done
+          if [[ "$PULL_DECLARED" == true && -z "$REGISTRY_PULL_TOKEN" ]]; then
+            echo "::error::a target declares pull-images but the job token is empty; grant packages: read to the calling job"
+            exit 1
+          fi
+
+          # One suffix and one manifest for the job's managed run commands, the pull's and the apply's: the apply step and the
+          # always() cleanup read them from this step's outputs. Neither exists when nothing is managed.
+          INVOCATION_SUFFIX=""
+          MANAGED_COMMAND_MANIFEST=""
+          if [[ "${MANAGED_APPLY:-false}" == true || "$PULL_DECLARED" == true ]]; then
+            INVOCATION_SUFFIX=$(python3 -c 'import secrets; print(secrets.token_hex(6))')
+            MANAGED_COMMAND_MANIFEST="${RUNNER_TEMP}/managed-apply-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${INVOCATION_SUFFIX}.jsonl"
+            : >"$MANAGED_COMMAND_MANIFEST"
+          fi
+          {
+            echo "managed-command-manifest=${MANAGED_COMMAND_MANIFEST}"
+            echo "invocation-suffix=${INVOCATION_SUFFIX}"
+          } >>"$GITHUB_OUTPUT"
+
+          PENDING_MANAGED_VM=""
+          PENDING_MANAGED_COMMAND=""
+          trap cleanup_managed_command EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          # The host side of the registry pull, run under the deploy lock after
+          # the sweep has emptied the credential root. The wrapper moves the
+          # protected TC_REGISTRY_PULL_TOKEN into an unexported shell variable
+          # first, so no child process inherits it; docker receives it only on
+          # stdin. The trap is the fast path; the sweeps are the guarantee.
+          REGISTRY_PULL_HOST_SCRIPT=$(cat <<'REGISTRY_PULL_HOST'
+            config="$tc_registry_auth_root/$tc_registry_pull_run"
+            tc_registry_pull_finish() {
+              docker --config "$config" logout ghcr.io >/dev/null 2>&1
+              rm -rf -- "$config"
+            }
+            trap tc_registry_pull_finish EXIT
+            trap 'exit 129' HUP
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+            if [ -z "$tc_registry_pull_token" ]; then
+              echo TC_REGISTRY_PULL=no-token
+              exit 1
+            fi
+            if ! mkdir -m 0700 -- "$config"; then
+              echo TC_REGISTRY_PULL=no-config-directory
+              exit 1
+            fi
+            if ! printf '%s' "$tc_registry_pull_token" \
+              | docker --config "$config" login ghcr.io \
+                --username "$tc_registry_pull_user" --password-stdin >/dev/null 2>&1; then
+              echo TC_REGISTRY_PULL=login-failed
+              exit 1
+            fi
+            tc_registry_pull_token=""
+            n=0
+            # Each pulled image is recorded by its immutable id while this pull still holds the deploy lock, so a host
+            # garbage collector keeps it until its apply has run (PLA-1910). An image that cannot be recorded fails the
+            # pull: an unrecorded candidate would look unused.
+            tc_pull_records="${TC_PULL_RECORDS:-/var/lib/tc-pipelines/pulled}"
+            for image in "${tc_registry_pull_images[@]}"; do
+              n=$((n + 1))
+              if ! docker --config "$config" pull --quiet "$image" >/dev/null 2>&1; then
+                echo "TC_REGISTRY_PULL=pull-failed-${n}"
+                exit 1
+              fi
+              id=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null) || id=""
+              if [[ ! $id =~ ^sha256:[0-9a-f]{64}$ ]] \
+                || ! mkdir -p -m 0755 -- "$tc_pull_records" \
+                || ! printf '%s\n' "$id" > "$tc_pull_records/.${id#sha256:}.$$" \
+                || ! mv -f -- "$tc_pull_records/.${id#sha256:}.$$" "$tc_pull_records/${id#sha256:}"; then
+                echo TC_REGISTRY_PULL=record-failed
+                exit 1
+              fi
+            done
+            echo TC_REGISTRY_PULL=pulled
+          REGISTRY_PULL_HOST
+          )
+          readonly REGISTRY_PULL_HOST_SCRIPT
+          # Pull one target's images on its host in a managed run command of
+          # their own, before the target's apply: the protected apply's
+          # transport, retry, manifest and delete, under the pull's one limit.
+          # Only the validated TC_REGISTRY_PULL code and the exit proof leave
+          # the host. Every value enters the script quoted (%q).
+          registry_pull() {
+            local vm="$1"
+            local index="$2"
+            shift 2
+            local image quoted images="" user command_name remote_script result state exit_code diagnostic
+            local rc=0
+            for image in "$@"; do
+              printf -v quoted '%q' "$image"
+              images+=" ${quoted}"
+            done
+            printf -v user '%q' "$REGISTRY_PULL_USERNAME"
+            command_name="pull-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${INVOCATION_SUFFIX}-${index}"
+            # shellcheck disable=SC2016  # rationale: these lines expand on the host, not here
+            remote_script=$(
+              printf '%s\n' \
+                'tc_registry_pull_token="${TC_REGISTRY_PULL_TOKEN-}"' \
+                'unset TC_REGISTRY_PULL_TOKEN' \
+                'export HOME="${HOME:-/root}"' \
+                "tc_registry_pull_user=${user}" \
+                "tc_registry_pull_images=(${images# })" \
+                "tc_registry_pull_run=${command_name}" \
+                'set +e' \
+                '(' \
+                'exec 9>"${TC_DEPLOY_LOCK:-/run/lock/tc-pipelines-azure-vm-deploy.lock}"' \
+                'flock 9 || { echo TC_REGISTRY_PULL=lock-failed; exit 1; }' \
+                "${REGISTRY_AUTH_SWEEP} || { echo TC_REGISTRY_PULL=sweep-failed; exit 1; }" \
+                "$REGISTRY_PULL_HOST_SCRIPT" \
+                ") 2>&1 | /usr/bin/grep -E '^TC_REGISTRY_PULL=[a-z0-9-]{1,40}\$'" \
+                'exit "${PIPESTATUS[0]}"'
+            )
+            jq -cn --arg vm "$vm" --arg command "$command_name" \
+              '{vm: $vm, command: $command}' >>"$MANAGED_COMMAND_MANIFEST"
+            # shellcheck disable=SC2034 # rationale: cleanup_managed_command reads both, from the EXIT trap and the caller
+            PENDING_MANAGED_VM="$vm"
+            # shellcheck disable=SC2034 # rationale: cleanup_managed_command reads both, from the EXIT trap and the caller
+            PENDING_MANAGED_COMMAND="$command_name"
+            echo "=== Registry pull on ${vm} ($# image(s)) ==="
+            if ! run_with_retry "registry pull on ${vm}" \
+              managed_apply_create "$vm" "$command_name" "$remote_script" registry-pull >/dev/null; then
+              cleanup_managed_command || true
+              echo "::error::registry pull on ${vm} could not start; preflight and the apply did not run"
+              return 1
+            fi
+            result=$(run_with_retry "registry pull result on ${vm}" \
+              az vm run-command show \
+              --resource-group "$RG" \
+              --vm-name "$vm" \
+              --run-command-name "$command_name" \
+              --instance-view -o json) || rc=1
+            # Success is the exit status and the one code the script prints only after every image pulled.
+            read -r state exit_code diagnostic < <(
+              jq -r '[
+                .instanceView.executionState // "missing",
+                (.instanceView.exitCode // "missing" | tostring),
+                ([(.instanceView.output // "") | split("\n")[] | select(test("^TC_REGISTRY_PULL=[a-z0-9-]{1,40}$"))]
+                  | last // "TC_REGISTRY_PULL=no-diagnostic")
+              ] | @tsv' <<<"$result" 2>/dev/null
+            ) || rc=1
+            cleanup_managed_command || rc=1
+            echo "${vm}: ${diagnostic:-TC_REGISTRY_PULL=no-diagnostic}"
+            if [[ "$rc" -ne 0 || "$state" != Succeeded || "$exit_code" != 0 || "$diagnostic" != TC_REGISTRY_PULL=pulled ]]; then
+              echo "::error::registry pull failed on ${vm} (state=${state:-missing}, exit=${exit_code:-missing}); preflight and the apply did not run"
+              return 1
+            fi
+          }
+          # Pull every target's images before any target's preflight, snapshot or apply: the bundle image the preflight reads
+          # is among them.
+          for i in $(seq 0 $((COUNT - 1))); do
+            if [[ "$(echo "$TARGETS_YAML" | yq ".[${i}].pull-images | type" -)" == '!!seq' ]]; then
+              VM=$(echo "$TARGETS_YAML" | yq ".[${i}].vm-name" -)
+              mapfile -t PULL_IMAGES < <(echo "$TARGETS_YAML" | yq ".[${i}].pull-images[]" -)
+              registry_pull "$VM" "$i" "${PULL_IMAGES[@]}"
+            fi
+          done
+
 
       - name: Remote preflight
         id: preflight
@@ -489,7 +906,7 @@ jobs:
       - name: Snapshot all VMs
         id: snapshot
         if: ${{ inputs.snapshot-policy != 'forbidden' }}
-        uses: three-cubes/tc-pipelines/.github/actions/snapshot-azure-vm-disk@b0268816c0dfa911da7b59b03b8b58f7292e7295 # v2.2.1
+        uses: three-cubes/tc-pipelines/.github/actions/snapshot-azure-vm-disk@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
         with:
           resource-group: ${{ inputs.resource-group }}
           vm-names: ${{ steps.parse.outputs.vm-list }}
@@ -508,6 +925,9 @@ jobs:
         env:
           GHCR_ACTIONS_TOKEN: ${{ secrets.ghcr-actions-token }}
           HERMES_RUNTIME_SECRETS_B64: ${{ secrets.hermes-runtime-secrets-b64 }}
+          # The pull step's one suffix and manifest for the job's managed run commands.
+          INVOCATION_SUFFIX: ${{ steps.pull.outputs.invocation-suffix }}
+          MANAGED_COMMAND_MANIFEST: ${{ steps.pull.outputs.managed-command-manifest }}
           PROTECTED_DIAGNOSTIC_PREFIX: ${{ inputs.protected-diagnostic-prefix }}
           PROTECTED_DIAGNOSTIC_RECEIPT_PREFIX: ${{ inputs.protected-diagnostic-receipt-prefix }}
           DEPLOY_ROOT_EXPORT: ${{ steps.policy.outputs.deploy-root-export }}
@@ -516,48 +936,7 @@ jobs:
           SURFACE_OUTPUT: ${{ inputs.surface-apply-output }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2317,SC2329  # rationale: invoked through run_with_retry as a command argument
-          managed_apply_create() {
-            local vm="$1"
-            local command_name="$2"
-            local script="$3"
-            local ghcr_token_fd=""
-            local runtime_secret_fd=""
-            local -a protected_parameters=()
-            local rc=0
-            # Azure CLI treats each protected parameter as one nargs item.
-            # Give every value its own inherited FD and argv item; rebuild the
-            # streams on every retry because az consumes them while parsing.
-            if [[ -n "$GHCR_ACTIONS_TOKEN" ]]; then
-              exec {ghcr_token_fd}< <(
-                printf 'HERMES_GHCR_ACTIONS_TOKEN=%s' "$GHCR_ACTIONS_TOKEN"
-              )
-              protected_parameters+=("@/dev/fd/${ghcr_token_fd}")
-            fi
-            if [[ -n "$HERMES_RUNTIME_SECRETS_B64" ]]; then
-              exec {runtime_secret_fd}< <(
-                printf 'HERMES_RUNTIME_SECRETS_B64=%s' "$HERMES_RUNTIME_SECRETS_B64"
-              )
-              protected_parameters+=("@/dev/fd/${runtime_secret_fd}")
-            fi
-            az vm run-command create \
-              --resource-group "$RG" \
-              --vm-name "$vm" \
-              --run-command-name "$command_name" \
-              --script "$script" \
-              --protected-parameters "${protected_parameters[@]}" \
-              --timeout-in-seconds 5400 \
-              --query 'provisioningState' -o tsv || rc=$?
-            if [[ -n "$ghcr_token_fd" ]]; then
-              exec {ghcr_token_fd}<&-
-            fi
-            if [[ -n "$runtime_secret_fd" ]]; then
-              exec {runtime_secret_fd}<&-
-            fi
-            return "$rc"
-          }
-
-          # The protected parameter above is the sole token transport. Keep the
+          # The protected parameter is the sole token transport. Keep the
           # Actions-provided secret as a non-exported shell value so unrelated
           # child processes in this step do not inherit it.
           PROTECTED_GHCR_ACTIONS_TOKEN="${GHCR_ACTIONS_TOKEN:-}"
@@ -570,42 +949,18 @@ jobs:
           declare HERMES_RUNTIME_SECRETS_B64="$PROTECTED_HERMES_RUNTIME_SECRETS_B64"
           unset PROTECTED_HERMES_RUNTIME_SECRETS_B64
           readonly HERMES_RUNTIME_SECRETS_B64
+          # The helpers the pull step shares: retry, redaction, create and delete of a managed run command.
+          # shellcheck disable=SC1090  # rationale: the file is written by the install step at run time
+          source "${RUNNER_TEMP}/azure-run-command.lib"
           PROTECTED_DIAGNOSTIC_PREFIX="${PROTECTED_DIAGNOSTIC_PREFIX:-}"
           readonly PROTECTED_DIAGNOSTIC_PREFIX
           PROTECTED_DIAGNOSTIC_RECEIPT_PREFIX="${PROTECTED_DIAGNOSTIC_RECEIPT_PREFIX:-}"
           readonly PROTECTED_DIAGNOSTIC_RECEIPT_PREFIX
 
-          INVOCATION_SUFFIX=""
-          MANAGED_COMMAND_MANIFEST=""
-          if [[ -n "$GHCR_ACTIONS_TOKEN$HERMES_RUNTIME_SECRETS_B64" ]]; then
-            INVOCATION_SUFFIX=$(python3 -c 'import secrets; print(secrets.token_hex(6))')
-            MANAGED_COMMAND_MANIFEST="${RUNNER_TEMP}/managed-apply-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${INVOCATION_SUFFIX}.jsonl"
-            : >"$MANAGED_COMMAND_MANIFEST"
-          fi
-          echo "managed-command-manifest=${MANAGED_COMMAND_MANIFEST}" >>"$GITHUB_OUTPUT"
+          COUNT=$(echo "$TARGETS_YAML" | yq 'length' -)
 
           PENDING_MANAGED_VM=""
           PENDING_MANAGED_COMMAND=""
-          cleanup_managed_command() {
-            if [[ -z "$PENDING_MANAGED_VM" || -z "$PENDING_MANAGED_COMMAND" ]]; then
-              return 0
-            fi
-            local vm="$PENDING_MANAGED_VM"
-            local command_name="$PENDING_MANAGED_COMMAND"
-            local delete_output
-            if ! delete_output=$(run_with_retry "delete managed apply command on ${vm}" \
-              az vm run-command delete \
-              --resource-group "$RG" \
-              --vm-name "$vm" \
-              --run-command-name "$command_name" \
-              --yes); then
-              printf '%s\n' "$delete_output" >&2
-              echo "::error::failed to delete managed apply command ${command_name} on ${vm}"
-              return 1
-            fi
-            PENDING_MANAGED_VM=""
-            PENDING_MANAGED_COMMAND=""
-          }
           trap cleanup_managed_command EXIT
           trap 'exit 130' INT
           trap 'exit 143' TERM
@@ -615,72 +970,6 @@ jobs:
           APPLY_ACC="$(mktemp)"
           # From here EXIT also removes the accumulator, then retries the managed-command cleanup as before.
           trap 'rm -f "$APPLY_ACC"; cleanup_managed_command' EXIT
-          # az vm run-command is serialised per-VM by Azure — invocations
-          # collide with a (Conflict) error when a prior extension run is
-          # still in flight (operator ad-hoc commands, prior deploy that
-          # didn't finish cleaning up, etc.). Retry with backoff so the
-          # workflow doesn't fail on transient collisions.
-          redact_stream() {
-            local line
-            while IFS= read -r line || [[ -n "$line" ]]; do
-              if [[ -n "$GHCR_ACTIONS_TOKEN" ]]; then
-                line="${line//"$GHCR_ACTIONS_TOKEN"/***}"
-              fi
-              if [[ -n "$HERMES_RUNTIME_SECRETS_B64" ]]; then
-                line="${line//"$HERMES_RUNTIME_SECRETS_B64"/***}"
-              fi
-              printf '%s\n' "$line"
-            done
-          }
-          run_with_retry() {
-            local description="$1"; shift
-            local attempt=1
-            local max_attempts=5
-            local wait_seconds=10
-            while [[ $attempt -le $max_attempts ]]; do
-              local attempt_dir stdout_pipe stderr_pipe stdout_file stderr_file stdout_pid stderr_pid rc
-              attempt_dir=$(mktemp -d)
-              stdout_pipe="${attempt_dir}/stdout.pipe"
-              stderr_pipe="${attempt_dir}/stderr.pipe"
-              stdout_file="${attempt_dir}/stdout"
-              stderr_file="${attempt_dir}/stderr"
-              mkfifo "$stdout_pipe" "$stderr_pipe"
-              redact_stream <"$stdout_pipe" >"$stdout_file" &
-              stdout_pid=$!
-              redact_stream <"$stderr_pipe" >"$stderr_file" &
-              stderr_pid=$!
-              set +e
-              "$@" >"$stdout_pipe" 2>"$stderr_pipe"
-              rc=$?
-              set -e
-              wait "$stdout_pid"
-              wait "$stderr_pid"
-              if [[ "$rc" -eq 0 ]]; then
-                if [[ -s "$stderr_file" ]]; then
-                  cat "$stderr_file" >&2
-                fi
-                cat "$stdout_file"
-                rm -rf "$attempt_dir"
-                return 0
-              fi
-              if grep -q "(Conflict)" "$stderr_file"; then
-                echo "::warning::${description}: attempt ${attempt}/${max_attempts} hit (Conflict); retrying in ${wait_seconds}s" >&2
-                cat "$stderr_file" >&2
-                rm -rf "$attempt_dir"
-                sleep "$wait_seconds"
-                wait_seconds=$((wait_seconds * 2))
-                attempt=$((attempt + 1))
-                continue
-              fi
-              # Non-Conflict error — surface immediately, don't retry blindly.
-              cat "$stdout_file" >&2
-              cat "$stderr_file" >&2
-              rm -rf "$attempt_dir"
-              return 1
-            done
-            echo "::error::${description}: exhausted ${max_attempts} retries on (Conflict)" >&2
-            return 1
-          }
           gate_run_command_output() {
             local vm="$1"
             local remote_exit_sentinel="$2"
@@ -739,7 +1028,6 @@ jobs:
           # We do this inline (not as a matrix) because az run-command is
           # serial-friendly + matrix would each pay the checkout cost.
           APPLY_EXIT=0
-          COUNT=$(echo "$TARGETS_YAML" | yq 'length' -)
           for i in $(seq 0 $((COUNT - 1))); do
             VM=$(echo "$TARGETS_YAML" | yq ".[${i}].vm-name" -)
             SCRIPT=$(echo "$TARGETS_YAML" | yq ".[${i}].apply-script" -)
@@ -792,7 +1080,9 @@ jobs:
             if [[ -n "$GHCR_ACTIONS_TOKEN$HERMES_RUNTIME_SECRETS_B64" ]]; then
               jq -cn --arg vm "$VM" --arg command "$RUN_COMMAND_NAME" \
                 '{vm: $vm, command: $command}' >>"$MANAGED_COMMAND_MANIFEST"
+              # shellcheck disable=SC2034 # rationale: cleanup_managed_command reads both, from the EXIT trap and the caller
               PENDING_MANAGED_VM="$VM"
+              # shellcheck disable=SC2034 # rationale: cleanup_managed_command reads both, from the EXIT trap and the caller
               PENDING_MANAGED_COMMAND="$RUN_COMMAND_NAME"
             fi
             if [[ -z "$GHCR_ACTIONS_TOKEN$HERMES_RUNTIME_SECRETS_B64" ]]; then
@@ -928,10 +1218,10 @@ jobs:
           exit "$APPLY_EXIT"
 
       - name: Ensure managed apply commands are deleted
-        if: ${{ always() && steps.apply.outputs.managed-command-manifest != '' }}
+        if: ${{ always() && steps.pull.outputs.managed-command-manifest != '' }}
         shell: bash
         env:
-          MANAGED_COMMAND_MANIFEST: ${{ steps.apply.outputs.managed-command-manifest }}
+          MANAGED_COMMAND_MANIFEST: ${{ steps.pull.outputs.managed-command-manifest }}
           RG: ${{ inputs.resource-group }}
         run: |
           set -euo pipefail
@@ -984,6 +1274,36 @@ jobs:
               CLEANUP_FAILED=1
             fi
           done <"$MANAGED_COMMAND_MANIFEST"
+          # A deleted (or killed) pull command never ran its trap: sweep the
+          # credential root on every VM that had one, whatever happened above.
+          # Only under the deploy lock: a pull holding it is live (and swept any
+          # leftover when it started), so a sweep that cannot take it fails
+          # rather than delete that pull's login.
+          mapfile -t SWEEP_VMS < <(jq -r 'select(.command | startswith("pull-")) | .vm' "$MANAGED_COMMAND_MANIFEST" | sort -u)
+          for VM in "${SWEEP_VMS[@]}"; do
+            # shellcheck disable=SC2016  # rationale: these lines expand on the host, not here
+            SWEEP_SCRIPT=$(
+              printf '%s\n' \
+                'exec 9>"${TC_DEPLOY_LOCK:-/run/lock/tc-pipelines-azure-vm-deploy.lock}"' \
+                'flock -w 120 9 || exit 1' \
+                "${REGISTRY_AUTH_SWEEP} && echo TC_REGISTRY_AUTH_SWEPT"
+            )
+            set +e
+            MSG=$(run_with_retry "sweep registry credentials on ${VM}" \
+              az vm run-command invoke \
+              --resource-group "$RG" \
+              --name "$VM" \
+              --command-id RunShellScript \
+              --scripts "$SWEEP_SCRIPT" \
+              --query 'value[0].message' -o tsv 2>&1)
+            RC=$?
+            set -e
+            if [[ "$RC" -ne 0 ]] || ! grep -qx 'TC_REGISTRY_AUTH_SWEPT' <<<"$MSG"; then
+              printf '%s\n' "$MSG" >&2
+              echo "::error::failed to sweep registry credentials on ${VM}"
+              CLEANUP_FAILED=1
+            fi
+          done
           if [[ "$CLEANUP_FAILED" -eq 0 ]]; then
             rm -f "$MANAGED_COMMAND_MANIFEST"
           fi

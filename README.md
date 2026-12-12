@@ -125,14 +125,40 @@ moved behind `tc-sdlc`:
 |---|---|
 | `python-quality-gate.yml` | Current Python and `tc-fitness` compatibility gate. |
 | `meta-quality-gate.yml` | Workflow/action repository hygiene. |
-| `docker-build-publish.yml` | Build and publish an immutable container image. |
 | `actions/prepare-release-metadata` | Prepare release metadata on the candidate branch: update the version source and uv lock, promote changelog notes and commit the preparation receipt. |
 | `release-on-merge.yml` and `release.yml` | Publish the already prepared release from the exact reviewed merge commit. Both validate the committed preparation receipt; neither prepares it. |
-| `azure-vm-deploy.yml` | Current Azure VM deployment compatibility path. |
+| `azure-vm-deploy.yml` | Current Azure VM deployment compatibility path. A target's `pull-images` are pulled on its host before the apply with the caller's own job token; see [registry pull](#registry-pull-for-private-images). |
 | `.github/actions/prune-azure-vm-snapshots` | Delete expired recovery snapshots for the current Azure compatibility path; each snapshotting consumer schedules it. |
-| `mutation-gate.yml` | Diff-scoped mutation evaluation. |
 | `fresh-install-smoke.yml` | Clean environment installation exercise. |
-| `independent-verifier.yml` | Independent evidence verification. |
+
+### Registry pull for private images
+
+A caller whose images are private on GHCR lists them per target, and grants the calling job `packages: read`:
+
+```yaml
+jobs:
+  deploy:
+    uses: three-cubes/tc-pipelines/.github/workflows/azure-vm-deploy.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    with:
+      targets: |
+        - vm-name: vm-example
+          pull-images:
+            - ghcr.io/<owner>/<image>@sha256:<64 hex>
+          apply-script: |
+            docker compose up -d
+```
+
+Before the target's apply, the reusable pulls each image on the host in a managed run command of its own (one
+3600-second limit). The job's `GITHUB_TOKEN` reaches the host only as a protected run-command parameter and lives for
+the job only. The host logs in with `--password-stdin` into a per-run `DOCKER_CONFIG` under
+`/run/runtime-deploy/registry-auth/`, which every pull and the workflow's `always()` cleanup sweep, so no credential
+stays on the VM even when a pull is killed. A failed pull fails the step before the target's apply. Each entry must
+start `ghcr.io/` with no whitespace; Docker judges the rest. A package not created by the calling repository must
+grant it read access under the package's **Manage Actions access**.
 
 New workflow logic belongs in the task graph when it can run locally. Hosted
 workflow YAML owns GitHub credentials, protected environments, runner allocation
