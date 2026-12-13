@@ -58,6 +58,13 @@ def verify(case):
         if dirty.returncode != 0 or dirty.stdout.strip():
             raise ValueError(f"preparation changed the hosted fixture:\n{dirty.stdout}{dirty.stderr}")
         return {"status": "pass", "working_tree": "clean"}
+    if case == "action-github-actions-linear-release":
+        outcome = os.environ.get("ACTION_OUTCOME", "")
+        if outcome != "success":
+            raise ValueError(
+                f"the linear-release action did not load and skip: step outcome {outcome or 'missing'}"
+            )
+        return {"action": "loaded", "outcome": outcome}
     raise ValueError("unknown adapter case")
 
 

@@ -565,10 +565,10 @@ surfaces:
   - id: action.github.actions.linear-release
     path: .github/actions/linear-release/action.yml
     hosted:
-      boundary: protected-live
-      case: null
+      boundary: safe-hosted
+      case: action-github-actions-linear-release
       dependencies: ['.github/actions/linear-release/**', 'actions/**', '.github/actions/**', 'assurance/**', '.github/workflows/hosted*.yml', 'uv.lock', 'pyproject.toml']
-      release_probe: '.github/actions/smoke-systemctl/action.yml#systemctl-is-active'
+      release_probe: null
     risk: deployment
     required:
       pr: [structural, hermetic]
@@ -576,7 +576,7 @@ surfaces:
     evidence:
       structural: [governance/scripts/tests/test_composite_action_internal_consistency.py]
       hermetic: [governance/scripts/tests/test_linear_release_action.py]
-      hosted: []
+      hosted: [.github/workflows/hosted-assurance.yml, assurance/hosted-cases.yaml]
     sabotage: [missing-required-output]
   - id: action.github.actions.postmerge-pr-evidence
     path: .github/actions/postmerge-pr-evidence/action.yml

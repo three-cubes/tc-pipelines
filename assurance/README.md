@@ -28,8 +28,8 @@ Admission must reject absent required adapter evidence.
 
 | Boundary | Surfaces | Meaning |
 |---|---|---|
-| `safe-hosted` | 12 | Safe to exercise without production credentials. |
-| `protected-live` | 17 | Needs a consumer-authorised non-mutating status receipt at release admission. |
+| `safe-hosted` | 13 | Safe to exercise without production credentials. |
+| `protected-live` | 16 | Needs a consumer-authorised non-mutating status receipt at release admission. |
 | `structural-example` | 10 | Callable example wrappers: structural documentation. |
 | `assurance-harness` | 3 | Internal reusable assurance executors. |
 | Total | 42 | |

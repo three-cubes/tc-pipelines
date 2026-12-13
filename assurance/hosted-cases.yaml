@@ -37,3 +37,6 @@ cases:
   action-actions-python-preparation:
     jobs: [Adapter]
     steps: [Install locked environment, Prepare Python inputs, Verify observed outputs]
+  action-github-actions-linear-release:
+    jobs: [Adapter]
+    steps: [Load the linear-release action, Verify observed outputs]
