@@ -81,12 +81,7 @@ jobs:
           INSTALL_SEMGREP_SCANNER: "true"
         run: TC_SCANNER_PATH_FILE="$GITHUB_PATH" uv run --no-sync python actions/python-gate-body/provision_scanners.py
       - name: Run the contract tests
-        # The mirror's tests are the exported governance/ and tools/ suites,
-        # selected by this repository's own pytest settings.
-        # tools/ is its own package, so its tests that run `python -m tc_agent_tools...` in a
-        # subprocess need it on the path pytest's `pythonpath` setting does not reach.
-        env:
-          PYTHONPATH: tools
+        # The mirror's tests are the exported governance/ suite, selected by this repository's own pytest settings.
         run: uv run --no-sync pytest -q
 
   # This repository is the one-way export mirror of agent-platform. The org-export-mirrors

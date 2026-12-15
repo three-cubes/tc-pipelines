@@ -138,6 +138,18 @@ inputs:
       set, the token inherits every permission of the App installation.
     required: false
     default: ''
+  permission-actions:
+    description: The Actions permission (re-run, cancel, dispatch), `read` or `write`.
+    required: false
+    default: ''
+  permission-variables:
+    description: The repository variables permission, `read` or `write`.
+    required: false
+    default: ''
+  permission-administration:
+    description: The administration permission (self-hosted runner list), `read` or `write`.
+    required: false
+    default: ''
 
 outputs:
   token:
@@ -226,6 +238,9 @@ runs:
         private-key: ${{ steps.kv.outputs.private-key }}
         owner: ${{ inputs.owner }}
         repositories: ${{ inputs.repositories }}
+        permission-actions: ${{ inputs.permission-actions }}
+        permission-variables: ${{ inputs.permission-variables }}
+        permission-administration: ${{ inputs.permission-administration }}
         permission-contents: ${{ inputs.permission-contents }}
         permission-pull-requests: ${{ inputs.permission-pull-requests }}
         permission-issues: ${{ inputs.permission-issues }}
@@ -251,4 +266,7 @@ runs:
         permission-checks: ${{ inputs.permission-checks }}
         permission-statuses: ${{ inputs.permission-statuses }}
         permission-vulnerability-alerts: ${{ inputs.permission-vulnerability-alerts }}
+        permission-actions: ${{ inputs.permission-actions }}
+        permission-variables: ${{ inputs.permission-variables }}
+        permission-administration: ${{ inputs.permission-administration }}
         skip-token-revoke: ${{ inputs.skip-token-revoke }}
