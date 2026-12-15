@@ -1,7 +1,5 @@
 """The shared gate provisions OSV only for an explicit, exact SCA contract."""
 
-# 2641:US2.1 assurance is first-party beside its package and third-party in the tc-pipelines export, so the import blocks differ by layout.
-# isort: skip_file
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +14,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from assurance.live_scanners import _rule_database, scanner_outcome
 
 pytestmark = pytest.mark.contract

@@ -5,8 +5,6 @@ for a Checkov or OSV Scanner invocation; the committed workflow is the live
 qualification boundary.
 """
 
-# 2641:US2.1 assurance is first-party beside its package and third-party in the tc-pipelines export, so the import blocks differ by layout.
-# isort: skip_file
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from assurance.live_scanners import (
     CASES,
     TOOLS,

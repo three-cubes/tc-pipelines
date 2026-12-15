@@ -26,3 +26,7 @@ ignore = ["E501", "RUF022", "S603", "S607"]
 # coverage XML its own consumer runs write.
 "assurance/github_evidence.py" = ["S310"]
 "assurance/run.py" = ["S314"]
+
+[lint.isort]
+# `assurance` sorts as third-party in both layouts, so the import blocks match here and in the tc-pipelines export.
+known-third-party = ["assurance"]

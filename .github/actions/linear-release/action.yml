@@ -63,34 +63,29 @@ runs:
         ACCESS_KEY: ${{ inputs.access-key }}
         PIPELINE: ${{ inputs.pipeline }}
         KEY_NAME: ${{ inputs.key-name }}
-      run: |
-        if [ -n "$ACCESS_KEY" ]; then
-          echo "present=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "::notice::no access key for the $PIPELINE pipeline yet. next: create the pipeline in Linear (Settings > Releases) and set the repository secret $KEY_NAME"
-        fi
+      run: ${{ github.action_path }}/linear-release.sh check-key
 
     # Check out the default branch, then move to the commit in a step: a job that runs for an already-merged commit holds
-    # `contents: read` and no stored credentials, and the sync scans history up to HEAD (the linear action has no head
-    # input), so HEAD must be the deployed commit, not a newer main.
+    # `contents: read` and no stored credentials. A stage-only write needs a repository, not history; the depths are
+    # strings because `0` is falsy in an expression and would select `1`.
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+      if: steps.key.outputs.present == 'true'
       with:
-        fetch-depth: 0 # the sync scans commit history for issue keys
+        fetch-depth: ${{ inputs.sync == 'true' && '0' || '1' }}
         persist-credentials: false
 
-    - name: Move to the commit to scan
-      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+    - name: Choose the Linear steps and the commit to scan
+      id: plan
+      if: steps.key.outputs.present == 'true'
       shell: bash
       env:
+        SYNC: ${{ inputs.sync }}
         SHA: ${{ inputs.sha }}
-      run: |
-        set -euo pipefail
-        [ -n "$SHA" ] || { echo "linear-release: sync needs a sha; fix: pass the commit to scan as sha" >&2; exit 1; }
-        git checkout --detach "$SHA"
+        STAGE: ${{ inputs.stage }}
+      run: ${{ github.action_path }}/linear-release.sh prepare
 
     - name: Sync the release and its issues
-      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+      if: steps.plan.outputs.scan == 'true'
       uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0.18.4
       with:
         access_key: ${{ inputs.access-key }}
@@ -102,7 +97,7 @@ runs:
     # A re-run at the same commit scans no new commits, and `sync` then creates nothing, so the stage write would fail.
     # Scanning from HEAD (the ref itself is excluded) is a metadata-only sync that makes sure the release exists.
     - name: Make sure the release exists when the scan found no commits
-      if: steps.key.outputs.present == 'true' && inputs.sync == 'true'
+      if: steps.plan.outputs.scan == 'true'
       uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0.18.4
       with:
         access_key: ${{ inputs.access-key }}
@@ -112,7 +107,7 @@ runs:
         include_paths: ${{ inputs.include-paths }}
 
     - name: Move the release to its stage
-      if: steps.key.outputs.present == 'true' && inputs.stage != ''
+      if: steps.plan.outputs.stage == 'true'
       uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0.18.4
       with:
         access_key: ${{ inputs.access-key }}
