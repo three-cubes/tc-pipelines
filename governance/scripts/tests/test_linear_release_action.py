@@ -1,11 +1,13 @@
-"""The shared linear-release action keeps the write-back contract agent-platform and tc-web both rely on (PLA-2606, specs/2606).
+"""The linear-release script decides what the action writes to Linear (PLA-2606, PLA-2673, PLA-2711, specs/2711).
 
-2606:US1.1 (scan the given sha), 2606:US1.2 (empty key), 2606:US1.3 (stage only), 2606:US2.1 (rerun guard).
+2711:US1.1 (no key skips with a notice), 2711:US1.2 (the scan covers exactly the given commit),
+2711:US1.3 (a stage-only write needs no commit), 2711:US1.4 (no repository is a named failure).
+Each test runs the script in a real git repository and reads what it writes to GITHUB_OUTPUT.
 """
 
 from __future__ import annotations
 
-import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -13,80 +15,98 @@ import yaml
 
 pytestmark = pytest.mark.contract
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-ACTION = REPO_ROOT / ".github" / "actions" / "linear-release" / "action.yml"
+ROOT = Path(__file__).resolve().parents[3]
+ACTION_DIR = ROOT / ".github" / "actions" / "linear-release"
+SCRIPT = ACTION_DIR / "linear-release.sh"
 
 
-def action() -> dict:
-    return yaml.safe_load(ACTION.read_text(encoding="utf-8"))
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
 
 
-def steps() -> list[dict]:
-    return action()["runs"]["steps"]
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "-q", "-b", "main")
+    for name in ("first", "second"):
+        (tmp_path / name).write_text(name)
+        git(tmp_path, "add", name)
+        git(tmp_path, "commit", "-q", "-m", name)
+    return tmp_path
 
 
-def test_every_third_party_step_is_pinned_to_a_full_sha() -> None:
-    uses = [s["uses"] for s in steps() if "uses" in s]
-    assert uses, "the action calls linear-release-action"
-    assert all(re.search(r"@[0-9a-f]{40}$", u) for u in uses)
+def run(command: str, cwd: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    out = cwd / "github-output"
+    out.touch()
+    done = subprocess.run(
+        ["bash", str(SCRIPT), command],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "GITHUB_OUTPUT": str(out), **env},
+    )
+    pairs = (line.split("=", 1) for line in out.read_text().splitlines())
+    return done, dict(pairs)
 
 
-# 2606:US1.2
-def test_an_empty_key_skips_with_a_notice_and_every_other_step_waits_on_the_key() -> None:
-    all_steps = steps()
-    key = next(s for s in all_steps if s.get("id") == "key")
-    assert "::notice::" in key["run"] and "$KEY_NAME" in key["run"] and "exit 1" not in key["run"]
-    rest = [s for s in all_steps if s is not key]
-    assert all("steps.key.outputs.present == 'true'" in s["if"] for s in rest)
+def test_2711_us1_1_no_key_skips_with_a_notice_and_never_fails(repo: Path) -> None:
+    done, out = run("check-key", repo, ACCESS_KEY="", PIPELINE="hermes", KEY_NAME="LINEAR_RELEASE_KEY_HERMES")
+    assert done.returncode == 0 and out == {"present": "false"}
+    assert (
+        "::notice::" in done.stdout and "hermes" in done.stdout and "LINEAR_RELEASE_KEY_HERMES" in done.stdout
+    )
 
 
-# 2606:US1.1
-def test_the_scan_covers_exactly_the_given_commit() -> None:
-    all_steps = steps()
-    checkout = next(s for s in all_steps if s.get("uses", "").startswith("actions/checkout@"))
-    assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
-    assert "ref" not in checkout["with"], "the default branch is checked out, then moved to the sha"
-    move = next(s for s in all_steps if s.get("name") == "Move to the commit to scan")
-    assert 'git checkout --detach "$SHA"' in move["run"] and move["env"] == {"SHA": "${{ inputs.sha }}"}
-    assert all_steps.index(checkout) < all_steps.index(move)
-    syncs = [s for s in all_steps if s.get("with", {}).get("command") == "sync"]
-    assert [all_steps.index(s) > all_steps.index(move) for s in syncs] == [True, True]
-    assert all(s["if"].endswith("inputs.sync == 'true'") for s in [checkout, move, *syncs])
+def test_2711_us1_1_a_key_lets_the_steps_run(repo: Path) -> None:
+    done, out = run("check-key", repo, ACCESS_KEY="k", PIPELINE="p", KEY_NAME="N")
+    assert done.returncode == 0 and out == {"present": "true"}
 
 
-# 2606:US2.1
-def test_a_rerun_with_no_new_commits_still_creates_the_release_before_the_stage_write() -> None:
-    all_steps = steps()
-    initial, ensure = [s for s in all_steps if s.get("with", {}).get("command") == "sync"]
-    assert ensure["with"]["base_ref"] == "HEAD" and "base_ref" not in initial["with"]
-    update = next(s for s in all_steps if s.get("with", {}).get("command") == "update")
-    assert all_steps.index(initial) < all_steps.index(ensure) < all_steps.index(update)
-    assert update["if"].endswith("inputs.stage != ''") and update["with"]["stage"] == "${{ inputs.stage }}"
-    assert update["with"]["description"] == "${{ inputs.description }}"
+def test_2711_us1_2_the_scan_covers_exactly_the_given_commit(repo: Path) -> None:
+    first = git(repo, "rev-parse", "HEAD~1")
+    done, out = run("prepare", repo, SYNC="true", SHA=first, STAGE="Released")
+    assert done.returncode == 0, done.stderr
+    assert git(repo, "rev-parse", "HEAD") == first, "a newer commit is not scanned"
+    assert out == {"scan": "true", "stage": "true"}
 
 
-# 2606:US1.3
-def test_stage_only_writes_the_stage_and_checks_nothing_out() -> None:
-    all_steps = steps()
-    update = next(s for s in all_steps if s.get("with", {}).get("command") == "update")
-    assert "inputs.sync" not in update["if"], "the stage write does not depend on the scan"
-    scan = [s for s in all_steps if "inputs.sync == 'true'" in s.get("if", "")]
-    assert len(scan) == 4, "the checkout, the move and both syncs wait on sync"
-    assert action()["inputs"]["sync"]["default"] == "true"
+def test_2711_us1_2_a_scan_without_a_commit_fails_naming_the_fix(repo: Path) -> None:
+    done, out = run("prepare", repo, SYNC="true", SHA="", STAGE="")
+    assert done.returncode == 1 and "fix: pass the commit to scan as sha" in done.stderr and out == {}
 
 
-def test_the_action_takes_the_key_as_an_input_and_holds_no_credential_of_its_own() -> None:
-    text = ACTION.read_text(encoding="utf-8")
-    assert "id-token" not in text.replace("no `id-token`", "") and "az keyvault" not in text
-    assert action()["inputs"]["access-key"]["default"] == ""
-    assert {"pipeline", "key-name", "version"} <= {
-        k for k, v in action()["inputs"].items() if v.get("required")
-    }
+def test_2711_us1_3_a_stage_only_write_needs_no_commit_and_leaves_the_checkout(repo: Path) -> None:
+    head = git(repo, "rev-parse", "HEAD")
+    done, out = run("prepare", repo, SYNC="false", SHA="", STAGE="Released")
+    assert done.returncode == 0 and git(repo, "rev-parse", "HEAD") == head
+    assert out == {"scan": "false", "stage": "true"}
+
+
+def test_2711_us1_3_no_stage_means_no_stage_write(repo: Path) -> None:
+    _, out = run("prepare", repo, SYNC="false", SHA="", STAGE="")
+    assert out == {"scan": "false", "stage": "false"}
+
+
+def test_2711_us1_4_no_repository_is_a_named_failure(tmp_path: Path) -> None:
+    done, out = run("prepare", tmp_path, SYNC="false", SHA="", STAGE="Released")
+    assert done.returncode == 1 and "no git repository" in done.stderr and "fix:" in done.stderr
+    assert out == {}
+
+
+def test_2711_us1_4_an_unknown_command_is_a_usage_error(repo: Path) -> None:
+    assert run("nope", repo)[0].returncode == 2
 
 
 def test_2659_us1_1_no_expression_sits_outside_runs() -> None:
     """2659:US1.1 GitHub evaluates `${{ }}` in `name` and every `description`, so only `runs:` may hold one."""
-    doc = action()
+    doc = yaml.safe_load((ACTION_DIR / "action.yml").read_text(encoding="utf-8"))
     doc.pop("runs")
     offending = [line for line in yaml.safe_dump(doc).splitlines() if "${{" in line]
     assert not offending, f"fix: remove the expression from {offending}; next: re-run this test"

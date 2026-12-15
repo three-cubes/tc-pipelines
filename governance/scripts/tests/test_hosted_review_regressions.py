@@ -1,3 +1,4 @@
+# clock: relative: no test here is known to fail when the date moves; found in the PLA-2609 scan, not yet pinned
 """Review regressions exercise real Git, scanners, subprocesses and HTTP bytes."""
 
 import functools

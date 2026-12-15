@@ -40,6 +40,11 @@ SOURCE_GLOBS = (
 # exemption -- enumerating the sites would only rot.
 LOCAL_PATH_PREFIX = "./"
 
+# `$/` names the repository the action or workflow lives in, at the commit that is running (GitHub's self-repository
+# syntax). It carries no `@ref` either, and it is the one way an exported action refers to a sibling without a pin
+# that every export would have to rewrite (PLA-2711).
+SELF_REPOSITORY_PREFIX = "$/"
+
 # Calls into this repo's own composites and reusables. The canon self-pins these
 # to the floating major, so the accepted forms differ from a third party's.
 SELF_REPO_PREFIX = "three-cubes/tc-pipelines/"
@@ -117,6 +122,8 @@ def _revision(ref: str) -> str | None:
 def _is_acceptably_pinned(ref: str) -> bool:
     if ref.startswith(LOCAL_PATH_PREFIX):
         return True
+    if ref.startswith(SELF_REPOSITORY_PREFIX):
+        return "@" not in ref  # GitHub rejects a ref on `$/`
     revision = _revision(ref)
     if revision is None:
         return False
@@ -210,6 +217,7 @@ def test_the_scan_reaches_local_path_references() -> None:
 CLASSIFIER_CASES = (
     ("./.github/workflows/python-quality-gate.yml", True),
     ("./.github/actions/github-app-token", True),
+    ("$/actions/setup-uv-cached", True),
     (f"owner/repo@{'a' * 40}", True),
     (f"owner/repo/path/to/action@{'0' * 40}", True),
     (f"docker://ghcr.io/owner/image@sha256:{'b' * 64}", True),
@@ -222,6 +230,7 @@ CLASSIFIER_CASES = (
     (f"{SELF_REPO_PREFIX}.github/workflows/release.yml@v2", False),
     (f"{SELF_REPO_PREFIX}actions/setup-uv-cached@v1.17.0", False),
     (f"{SELF_REPO_PREFIX}actions/setup-uv-cached@main", False),
+    ("$/actions/setup-uv-cached@v1", False),
     ("owner/repo@v1", False),
     ("owner/repo@v1.10.0", False),
     ("owner/repo@main", False),

@@ -38,10 +38,10 @@ runs:
     # The pre-commit hooks (notably kairix's arch-fitness-catalogue hook,
     # which runs `uv run python3 …`) need kairix + the shared tc_fitness
     # package importable. Sync the venv and put uv on PATH first. Reused,
-    # not re-inlined, so the install seam stays single-sourced. Self-pinned to
-    # the repo's own released tag.
+    # not re-inlined, so the install seam stays single-sourced. Referenced as
+    # `$/`, the repository this action runs from, so no pin to keep.
     - name: Locked uv install
-      uses: three-cubes/tc-pipelines/actions/setup-uv-cached@83f717626ef6f7c61dc695f519f1c39fbaa9dcc8 # v2026.10.20
+      uses: $/actions/setup-uv-cached
       with:
         uv-version: ${{ inputs.uv-version }}
         python-version: ${{ inputs.python-version }}
