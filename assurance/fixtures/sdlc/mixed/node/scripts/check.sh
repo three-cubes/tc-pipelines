@@ -1,1 +1,0 @@
-node tests/verify.mjs

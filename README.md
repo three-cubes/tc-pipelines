@@ -93,7 +93,7 @@ those internals while retaining these stable command names.
 | `actions/` | Reusable CI composite actions. |
 | `.github/actions/` | Hosted deployment composite actions. |
 | `infra/` | Shared cloud identity and infrastructure modules. |
-| `tools/` | Trusted host and platform tooling. |
+| `tools/` | Trusted host and platform tooling; agent-platform only, not exported. |
 | `packages/tc-sdlc/` | Shared SDLC package; introduced by the executable-foundation tranche. |
 | `images/sdlc/` | Canonical development image; introduced by the executable-foundation tranche. |
 

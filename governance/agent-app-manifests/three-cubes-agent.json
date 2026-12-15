@@ -4,14 +4,19 @@
   "url": "https://github.com/three-cubes/agent-platform",
   "public": false,
   "default_events": [],
-  "hook_attributes": { "active": false },
+  "hook_attributes": {
+    "active": false
+  },
   "default_permissions": {
+    "actions": "write",
+    "administration": "read",
     "checks": "read",
     "contents": "write",
     "issues": "write",
     "metadata": "read",
     "pull_requests": "write",
     "statuses": "write",
+    "variables": "write",
     "vulnerability_alerts": "read",
     "workflows": "write"
   }

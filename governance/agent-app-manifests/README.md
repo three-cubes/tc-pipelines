@@ -15,7 +15,7 @@ Full rationale + the runtime wiring: [`../agent-sdlc-access-and-hitl.md`](../age
 |---|---|---|---|
 | `tc-agent-builder` | Builder | **Full SDLC** | branch/commit/PR/merge, read+manage CI, edit workflows (CODEOWNERS-gated), triage security alerts, create deployments |
 | `tc-agent-shape` | Shape | **Orchestration** | open + merge PRs, manage issues, read CI + branch protection. No workflow/security/deploy write |
-| `three-cubes-agent` | The canonical org App (agent-platform's pull requests, Renovate, the merge queue, branch pruning) | **Pipeline operator** | contents, pull requests, issues, statuses and workflows write; checks, Dependabot alerts read. No Actions, administration, deployments or security-events write |
+| `three-cubes-agent` | The canonical org App (agent-platform's pull requests, Renovate, the merge queue, branch pruning) | **Pipeline operator** | contents, pull requests, issues, statuses and workflows write; checks, Dependabot alerts read. Plus, for the CI pool controller (PLA-2647), Actions and repository variables write and administration read (a maintainer grants them to the installation once). No deployments or security-events write |
 | `tc-agent-consultant` | Consultant | **Contributor** | contribute docs/deliverables via PRs + issues |
 | `tc-agent-growth` | Growth | **Contributor** | contribute content/collateral via PRs + issues |
 | `tc-agent-approvals` | the approvals check | **Status only** | posts `Claude Approvals` (statuses write; reads pull requests, contents and checks). Only main's `claude-approvals.yml` mints its token (ADR-0047 amendment 9); no lane or other workflow can |

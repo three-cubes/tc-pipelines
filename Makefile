@@ -1,4 +1,4 @@
-# tc-pipelines current self-gate; migrated behind tc-sdlc in Tranche 2.
+# tc-pipelines self-gate. agent-platform owns this file and exports it (execution/pipelines/self-gate/root/Makefile.mirror).
 
 TC_SCANNER_BIN_DIR ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/tc-pipelines/scanners/bin
 TC_SCANNER_BIN_DIR := $(abspath $(TC_SCANNER_BIN_DIR))
@@ -22,7 +22,6 @@ install-workspace-cleanup:
 prepare:
 	uvx --from uv==0.12.5 uv lock
 	uv sync --locked
-	pnpm install --frozen-lockfile
 	INSTALL_OSV_SCANNER=true INSTALL_CHECKOV_SCANNER=true bash actions/python-gate-body/provision-scanners.sh
 	uv run --no-sync ruff check --force-exclude --select E,F,I,UP,B,S,RUF --target-version py312 --ignore E501,RUF022 --fix --no-unsafe-fixes --exit-zero .
 	uv run --no-sync ruff format --force-exclude --line-length 110 --target-version py312 .

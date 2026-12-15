@@ -9,6 +9,9 @@ monthly_usd = 600
 # specs/2511-budget-drift-check): the paid limit, whether it stops usage, and the scope it is set at.
 included_usd = 300
 paid_limit_usd = 300
+# The pool takes shards only once month-to-date gross usage reaches included_usd less this margin (PLA-2647, FR-8): the
+# billing figure lags by hours, so the switch comes a little before the allowance runs out, not after.
+switch_margin_usd = 50
 stop_usage = true
 budget_scope = "organization"
 ceiling_from = "2027-01"
@@ -28,3 +31,10 @@ queue_failure_percent = 5
 [categories]
 glue = ["Claude Approvals", "Auto-arm", "Report run", "Open agent pull request", "Disarm on head move", "Queue order", "Requeue dropped", "Actions budget"]
 deploy = ["Deploy", "Release (nx, images)", "Release deploys", "Auto-release", "Redeploy refused"]
+
+# The self-run pool's report inputs (PLA-2647, specs/2647-self-run-arm64-spot-runners): the exchange rate for A$ figures, what
+# hosted Actions cost on 12 Dec 2026 (about 26,600 min), and the hosted arm64 shard time the pool is measured against.
+[pool]
+aud_per_usd = 1.519
+baseline_aud_per_day = 247
+baseline_shard_minutes = 14
