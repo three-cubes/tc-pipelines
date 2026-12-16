@@ -169,7 +169,7 @@ runs:
   using: composite
   steps:
     - name: Azure login (WIF)
-      uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a # v2026-12-12b
+      uses: three-cubes/tc-pipelines/.github/actions/wif-azure-login@0436efc1e2a39bf410ce4f120d941fd4552f132b # v2026-12-15b
       with:
         client-id: ${{ inputs.client-id }}
         tenant-id: ${{ inputs.tenant-id }}

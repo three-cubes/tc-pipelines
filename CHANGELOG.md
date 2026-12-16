@@ -8,6 +8,8 @@ for the consumer-facing `@vN` workflow/action references.
 
 ## [Unreleased]
 
+## [2.2.1] — 2026-12-16
+
 ### Changed
 
 - **Changed-line coverage now fails early and closed at 100%.** The reusable
@@ -34,6 +36,10 @@ for the consumer-facing `@vN` workflow/action references.
   `set -o pipefail`; on a body over the cap, head exited early, the upstream
   writers took SIGPIPE and the step failed with exit 141 after a passing verify.
   The step now captures the full text and caps it in bash.
+
+### Exported changes
+
+- ci(release): repin tc-pipelines to the v2026-12-15b export (PLA-2747)
 
 ## [2.2.0] — 2026-09-18
 

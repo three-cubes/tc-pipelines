@@ -312,7 +312,7 @@ jobs:
           version: "0.13.6"
           enable-cache: true
       - name: Capture committed candidate state
-        uses: three-cubes/tc-pipelines/actions/preparation-writeback@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a
+        uses: three-cubes/tc-pipelines/actions/preparation-writeback@0436efc1e2a39bf410ce4f120d941fd4552f132b
         with:
           mode: snapshot
           repository: ${{ github.repository }}
@@ -325,12 +325,12 @@ jobs:
           output: ${{ runner.temp }}/preparation-before.json
           root: ${{ github.workspace }}
       - name: Prepare candidate
-        uses: three-cubes/tc-pipelines/actions/python-preparation@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a
+        uses: three-cubes/tc-pipelines/actions/python-preparation@0436efc1e2a39bf410ce4f120d941fd4552f132b
         with:
           preparation-command: ${{ inputs.preparation-command }}
           uv-version: ${{ inputs.uv-version }}
       - name: Capture first prepared state
-        uses: three-cubes/tc-pipelines/actions/preparation-writeback@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a
+        uses: three-cubes/tc-pipelines/actions/preparation-writeback@0436efc1e2a39bf410ce4f120d941fd4552f132b
         with:
           mode: snapshot
           repository: ${{ github.repository }}
@@ -344,7 +344,7 @@ jobs:
           root: ${{ github.workspace }}
       - name: Produce bounded preparation evidence
         if: inputs.preparation-command == ''
-        uses: three-cubes/tc-pipelines/actions/preparation-writeback@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a
+        uses: three-cubes/tc-pipelines/actions/preparation-writeback@0436efc1e2a39bf410ce4f120d941fd4552f132b
         with:
           mode: produce
           uv-version: ${{ inputs.uv-version }}
@@ -353,12 +353,12 @@ jobs:
           patch: ${{ runner.temp }}/preparation-patch.json
           root: ${{ github.workspace }}
       - name: Prove preparation is a fixed point
-        uses: three-cubes/tc-pipelines/actions/python-preparation@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a
+        uses: three-cubes/tc-pipelines/actions/python-preparation@0436efc1e2a39bf410ce4f120d941fd4552f132b
         with:
           preparation-command: ${{ inputs.preparation-command }}
           uv-version: ${{ inputs.uv-version }}
       - name: Capture second prepared state
-        uses: three-cubes/tc-pipelines/actions/preparation-writeback@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a
+        uses: three-cubes/tc-pipelines/actions/preparation-writeback@0436efc1e2a39bf410ce4f120d941fd4552f132b
         with:
           mode: snapshot
           repository: ${{ github.repository }}
@@ -456,7 +456,7 @@ jobs:
         # Immutable SHA pin (SGO-280 shipped the action to main; its bootstrap
         # branch ref was left dangling after the branch was deleted, breaking the
         # self-test — SGO-303 repins it as the release step intended).
-        uses: three-cubes/tc-pipelines/actions/detect-code-changes@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a # v2026-12-12b
+        uses: three-cubes/tc-pipelines/actions/detect-code-changes@0436efc1e2a39bf410ce4f120d941fd4552f132b # v2026-12-15b
         with:
           code-change-filter: ${{ inputs.code-change-filter }}
           fetch-depth: ${{ inputs.fetch-depth }}
@@ -473,7 +473,7 @@ jobs:
     runs-on: ${{ inputs.runs-on }}
     steps:
       - name: Run the gate (unsharded)
-        uses: three-cubes/tc-pipelines/actions/python-gate-body@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a # v2026-12-12b
+        uses: three-cubes/tc-pipelines/actions/python-gate-body@0436efc1e2a39bf410ce4f120d941fd4552f132b # v2026-12-15b
         with:
           python-version: ${{ inputs.python-version }}
           uv-version: ${{ inputs.uv-version }}
@@ -536,7 +536,7 @@ jobs:
         shard: ${{ fromJSON(needs.shards.outputs.matrix) }}
     steps:
       - name: Run the gate (shard ${{ matrix.shard }}/${{ inputs.pytest-shards }})
-        uses: three-cubes/tc-pipelines/actions/python-gate-body@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a # v2026-12-12b
+        uses: three-cubes/tc-pipelines/actions/python-gate-body@0436efc1e2a39bf410ce4f120d941fd4552f132b # v2026-12-15b
         with:
           python-version: ${{ inputs.python-version }}
           uv-version: ${{ inputs.uv-version }}
@@ -619,7 +619,7 @@ jobs:
           base="${BASE_REF#origin/}"
           git fetch --no-tags origin "+refs/heads/${base}:refs/remotes/origin/${base}"
       - name: Locked uv install
-        uses: three-cubes/tc-pipelines/actions/setup-uv-cached@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a # v2026-12-12b
+        uses: three-cubes/tc-pipelines/actions/setup-uv-cached@0436efc1e2a39bf410ce4f120d941fd4552f132b # v2026-12-15b
         with:
           uv-version: ${{ inputs.uv-version }}
           python-version: ${{ inputs.python-version }}
@@ -751,7 +751,7 @@ jobs:
           echo "::error::shard-tier is set but non-shard-tier is empty — every step outside the shard tier would drop out of the gate while it still reported green. fix: set non-shard-tier to the tier holding those steps. next: re-run."
           exit 1
       - name: Run the gate (non-shard tier)
-        uses: three-cubes/tc-pipelines/actions/python-gate-body@738b7e8c81f1a9ede6f5b348e336bdba1c5c204a # v2026-12-12b
+        uses: three-cubes/tc-pipelines/actions/python-gate-body@0436efc1e2a39bf410ce4f120d941fd4552f132b # v2026-12-15b
         with:
           python-version: ${{ inputs.python-version }}
           uv-version: ${{ inputs.uv-version }}
