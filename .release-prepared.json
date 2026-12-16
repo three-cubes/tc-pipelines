@@ -1,8 +1,8 @@
 {
   "changelog": "CHANGELOG.md",
-  "changelog_sha256": "ba9fb6f18797e3f0f9c5c9b4174fe8c286659ef929b885bb30dd768e9f1021d5",
+  "changelog_sha256": "93bfa509de98b10b661161a8dbcece5d11b5dcc286586601a484888374e2fbc9",
   "schema": "three-cubes/release-preparation/v1",
-  "version": "v2.2.0",
+  "version": "v2.2.1",
   "version_file": "VERSION",
-  "version_file_sha256": "c4a2383a03bdb6739d16a0e24058e4b9c7da4e63d203e0be2f448868cc03c530"
+  "version_file_sha256": "fe650098093fad42070e8a2cacfb216a6c416af57bd26dd6ff479fef69f8bc71"
 }
